@@ -44,7 +44,29 @@ try {
     mkdir($folder,0700,true);
     file_put_contents($folder.'/'.$template.'-1.json',json_encode($authority,JSON_THROW_ON_ERROR));
     $bytes = json_encode($delivery,JSON_THROW_ON_ERROR);
-    $run = fn () => \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,$actor->id(),$attempt,'"'.hash('sha256',$bytes).'"');
+    $deliver = fn () => \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,$actor->id(),$attempt,'"'.hash('sha256',$bytes).'"');
+    $listing = ['id'=>$delivery['id'],'content_item_version_id'=>$delivery['content_item_version_id'],
+        'source_sha256'=>$delivery['source_sha256'],'created_at'=>'2026-01-01T00:00:00Z'];
+    $second = ['id'=>'00000000-0000-4000-8000-000000000099']+$listing;
+    $now = 1000;
+    $calls = 0;
+    $discover = static function ($cursor) use ($listing,$second,&$calls) {
+        if (($calls++ === 0 ? null : '2') !== $cursor) { throw new LogicException('Lost the discovery checkpoint.'); }
+        return json_encode(['items'=>$cursor === null ? [$listing,$second] : [],'next_cursor'=>'2'],JSON_THROW_ON_ERROR);
+    };
+    $run = function () use ($dir,$origin,$site,$discover,$deliver,$listing,&$now) {
+        $queue = \InSpace\NovaStatamic\DeliveryWorker::run($dir,$origin,$site,$discover,static function ($item) use ($deliver,$listing) {
+            if ($item !== $listing) { return 'independent item'; }
+            return $deliver();
+        },$now);
+        $now += 3600;
+        if (isset($queue['errors'][$listing['id']])) {
+            if ($now === 4600 && $queue['items'] !== ['independent item']) { throw new LogicException('Blocked another queued delivery.'); }
+            throw new RuntimeException($queue['errors'][$listing['id']]);
+        }
+        if ($queue['pending'] || count($queue['items']) !== 1) { throw new LogicException('Unexpected queue state.'); }
+        return $queue['items'][0];
+    };
     foreach (['received_complete','publication_succeeded'] as $stage) {
         try { $run(); throw new LogicException('Missing receipt failure.'); }
         catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'HTTP 503')) { throw $e; } }
@@ -52,7 +74,7 @@ try {
         if (($stage === 'received_complete') === (bool)$draft) { throw new RuntimeException('Native write occurred in the wrong phase.'); }
     }
     $id = $run();
-    if ($id !== $run() || !$draft || $draft->published() || $draft->id() !== $id || $draft->get('body_heading') !== 'Lokale inspectie') {
+    if ($id !== $deliver() || !$draft || $draft->published() || $draft->id() !== $id || $draft->get('body_heading') !== 'Lokale inspectie') {
         throw new RuntimeException('Receipt recovery produced a different native draft.');
     }
     $history = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
