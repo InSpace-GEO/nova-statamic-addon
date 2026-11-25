@@ -23,13 +23,13 @@
 @endphp
 <section class="nova-editor">
   <header class="nova-head"><h2>{{ $collection->title() }} · {{ $blueprint->title() }}</h2></header>
-  @if ($collection->revisionsEnabled() && $editable->isNotEmpty())
-    <form method="post" action="{{ cp_route('nova.draft') }}" data-nova-preview class="nova-workspace" data-rule-url="{{ cp_route('nova.rules') }}">
+  @if ($editable->isNotEmpty())
+    <form method="post" data-nova-preview class="nova-workspace" data-rule-url="{{ cp_route('nova.rules') }}">
       @csrf
       <div class="nova-controls">
         <label>Example entry<select name="entry" required>
         @foreach ($collection->queryEntries()->where('blueprint', $blueprint->handle())->limit(100)->get() as $entry)
-          <option value="{{ $entry->id() }}" data-url="{{ $entry->url() }}" data-working-copy="{{ $entry->hasWorkingCopy() ? $entry->editUrl() : '' }}">{{ $entry->get('title') ?: $entry->slug() }}</option>
+          <option value="{{ $entry->id() }}" data-url="{{ $entry->url() }}">{{ $entry->get('title') ?: $entry->slug() }}</option>
         @endforeach
         </select></label>
         <label>Destination field<select name="field" required>
@@ -44,23 +44,17 @@
           </fieldset>
           <div class="nova-rule-actions"><button type="button" class="nova-button nova-button-primary" data-save-layout disabled>Save layout</button><button type="button" class="nova-button-text" data-reload-rule hidden>Reload layout</button></div>
           <p class="nova-help" data-rule-status role="status"></p>
-        </div><label>Test copy<textarea name="value" placeholder="Write the replacement text…" required></textarea></label>
-        <p class="nova-help" data-existing hidden>This entry already has a working copy. <a style="text-decoration:underline" href="#">Open it in Statamic</a> to review or discard it.</p>
-        <button class="nova-save" type="submit">Create preview draft</button>
+        </div>
       </div>
       <div class="nova-preview">
   <div class="nova-toolbar"><h3>Page preview</h3>
-    <div class="nova-switch" role="group" aria-label="Preview version">
-      <button type="button" data-version="original" aria-pressed="false">Original</button>
-      <button type="button" data-version="proposed" aria-pressed="true">Proposed</button>
-    </div>
   </div>
   <iframe title="Selected page preview" sandbox="allow-same-origin"></iframe>
   <p class="nova-status" role="status"></p>
 </div>
     </form>
   @else
-    <p class="nova-controls">{{ $collection->revisionsEnabled() ? 'This blueprint has no supported text fields.' : 'Enable collection revisions to create review drafts here.' }}</p>
+    <p class="nova-controls">This blueprint has no supported text fields.</p>
   @endif
   <details><summary>Field inventory ({{ $fields->count() }})</summary><table><thead><tr><th>Field</th><th>Handle</th><th>Type</th></tr></thead><tbody>
     @foreach ($fields as $field)<tr><td>{{ $field->display() }}</td><td><code>{{ $field->handle() }}</code></td><td>{{ $field->type() }}</td></tr>@endforeach
@@ -72,5 +66,5 @@
 </div>
 @endsection
 @section('scripts')
-<script defer src="{{ cp_route('nova.preview-script') }}?v=2"></script>
+<script defer src="{{ cp_route('nova.preview-script') }}?v=3"></script>
 @endsection

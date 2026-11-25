@@ -4,7 +4,6 @@ use Illuminate\Support\Facades\Route;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use InSpace\NovaStatamic\LayoutRules;
 
 Route::get('nova', function () {
@@ -43,20 +42,3 @@ Route::get('nova/brand/{brandFile}', function (string $brandFile) {
     abort_unless(isset($types[$brandFile]), 404);
     return response()->file(__DIR__ . '/../resources/nova/brand/' . $brandFile, ['Content-Type' => $types[$brandFile]]);
 });
-
-Route::post('nova/draft', function (Request $request) {
-    abort_unless(auth()->user()?->can('configure collections'), 403);
-    $data = $request->validate(['entry' => 'required|string', 'field' => 'required|string', 'value' => 'required|string']);
-    return Cache::lock('nova-preview-' . $data['entry'], 30)->block(5, function () use ($data) {
-        $entry = Entry::find($data['entry']);
-        abort_unless($entry && auth()->user()->can('edit', $entry), 403);
-        abort_unless($entry->revisionsEnabled(), 422, 'Enable revisions for this collection.');
-        abort_if($entry->hasWorkingCopy(), 409, 'Review the existing working copy first.');
-        $field = $entry->blueprint()->fields()->all()->get($data['field']);
-        abort_unless($field && in_array($field->type(), ['text', 'textarea'], true), 422);
-        $entry->set($field->handle(), $data['value']);
-        $revision = $entry->makeWorkingCopy()->user(auth()->id());
-        abort_unless($revision->save(), 500, 'Could not save the working copy.');
-        return redirect($entry->editUrl());
-    });
-})->name('nova.draft');
