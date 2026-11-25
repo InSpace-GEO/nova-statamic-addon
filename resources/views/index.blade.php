@@ -27,7 +27,7 @@
     <form method="post" data-nova-preview class="nova-workspace" data-rule-url="{{ cp_route('nova.rules') }}">
       @csrf
       <div class="nova-controls">
-        <label>Example entry<select name="entry" required>
+        <label class="nova-example-picker">Example entry<select name="entry" required>
         @foreach ($collection->queryEntries()->where('blueprint', $blueprint->handle())->limit(100)->get() as $entry)
           <option value="{{ $entry->id() }}" data-url="{{ $entry->url() }}">{{ $entry->get('title') ?: $entry->slug() }}</option>
         @endforeach
