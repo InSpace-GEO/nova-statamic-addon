@@ -4,6 +4,29 @@
 <link rel="stylesheet" href="{{ cp_route('nova.editor-style') }}">
 <div class="nova-publishing-app" data-nova-wizard>
   <header class="nova-brand-header"><span class="nova-wordmark" role="img" aria-label="InSpace"></span><div class="nova-brand-product"><span class="nova-brand-title">NOVA Publishing</span><span class="nova-brand-caption">Statamic</span></div></header>
+  <nav class="nova-panel-nav" aria-label="NOVA settings"><button type="button" data-panel="layout" aria-pressed="true">Layout setup</button><button type="button" data-panel="connection" aria-pressed="false">NOVA connection</button></nav>
+  <section data-nova-connection hidden class="nova-connection">
+    <h2>Connection details</h2>
+    <form action="{{ cp_route("nova.connection") }}" method="post">@csrf
+      <fieldset disabled>
+        <label>NOVA service URL<input type="url" name="base_url" required></label>
+        <label>Website identifier (UUID)<input name="site_id" required></label>
+        <label>Website access token<input type="password" name="token" autocomplete="new-password"></label>
+        <label>Notification signing secret<input type="password" name="webhook_secret" autocomplete="new-password"></label>
+        <button type="submit" class="nova-button nova-button-primary">Save connection</button>
+      </fieldset>
+    </form>
+    <p role="status" aria-live="polite"></p>
+    <h2>Delivery history</h2>
+    <p>Released deliveries reported by posting-service for this website.</p>
+    <button type="button" data-refresh disabled>Refresh deliveries</button>
+    <p data-empty>No deliveries recorded.</p>
+    <table><thead><tr><th>Created</th><th>Delivery ID</th><th>Content version</th></tr></thead><tbody></tbody></table>
+    <h2>Delivery log</h2>
+    <p data-log-empty>No local delivery inspections recorded.</p>
+    <table><thead><tr><th>Time</th><th>Delivery ID</th><th>Result</th></tr></thead><tbody data-delivery-log></tbody></table>
+  </section>
+  <div data-layout-panel>
   <h2 class="nova-layout-title">Layout setup</h2>
   <nav class="nova-steps" aria-label="Layout setup steps" hidden>
     <button type="button" data-step="1">1. Destination &amp; approach</button>
@@ -63,8 +86,9 @@
 @endforeach
 @empty <p>Create a collection to inspect its blueprint fields.</p>
 @endforelse
+  </div>
 </div>
 @endsection
 @section('scripts')
-<script defer src="{{ cp_route('nova.preview-script') }}?v=3"></script>
+<script defer src="{{ cp_route('nova.preview-script') }}?v=4"></script>
 @endsection

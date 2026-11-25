@@ -4,6 +4,8 @@
   "type": "statamic-addon",
   "require": {
     "php": "^8.3",
+    "ext-sodium": "*",
+    "ext-curl": "*",
     "statamic/cms": "^6.0"
   },
   "autoload": {

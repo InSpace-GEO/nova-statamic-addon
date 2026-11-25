@@ -1,0 +1,5 @@
+title: Werkgebieden
+route: '/werkgebieden/{slug}'
+template: demo-regio
+layout: demo-layout
+taxonomies: [onderwerpen]

@@ -1,0 +1,5 @@
+title: Technieken
+route: '/technieken/{slug}'
+template: demo-techniek
+layout: demo-layout
+taxonomies: [onderwerpen]

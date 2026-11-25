@@ -1,0 +1,23 @@
+title: Technieken
+tabs:
+  main:
+    sections:
+      - fields:
+          - handle: title
+            field: { type: text, display: Titel }
+          - handle: intro
+            field: { type: textarea, display: Introductie }
+          - handle: body
+            field: { type: textarea, display: Werkwijze }
+          - handle: resultaat
+            field: { type: text, display: Resultaat }
+          - handle: body_heading
+            field: { type: text, display: "Kop: Werkwijze" }
+          - handle: aside_heading
+            field: { type: text, display: "Kop: Resultaat" }
+          - handle: seo_title
+            field: { type: text, display: SEO titel }
+          - handle: meta_description
+            field: { type: textarea, display: Metaomschrijving }
+          - handle: onderwerpen
+            field: { type: terms, taxonomies: [onderwerpen], display: Onderwerpen }

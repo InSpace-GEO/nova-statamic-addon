@@ -1,0 +1,5 @@
+title: Kennisbank
+route: '/kennisbank/{slug}'
+template: demo-artikel
+layout: demo-layout
+taxonomies: [onderwerpen]

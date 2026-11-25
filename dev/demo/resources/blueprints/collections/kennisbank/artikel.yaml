@@ -1,0 +1,23 @@
+title: Kennisbank
+tabs:
+  main:
+    sections:
+      - fields:
+          - handle: title
+            field: { type: text, display: Titel }
+          - handle: intro
+            field: { type: textarea, display: Introductie }
+          - handle: body
+            field: { type: textarea, display: Uitleg }
+          - handle: tip
+            field: { type: text, display: Praktische tip }
+          - handle: body_heading
+            field: { type: text, display: "Kop: Uitleg" }
+          - handle: aside_heading
+            field: { type: text, display: "Kop: Praktische tip" }
+          - handle: seo_title
+            field: { type: text, display: SEO titel }
+          - handle: meta_description
+            field: { type: textarea, display: Metaomschrijving }
+          - handle: onderwerpen
+            field: { type: terms, taxonomies: [onderwerpen], display: Onderwerpen }

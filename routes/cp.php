@@ -11,6 +11,16 @@ Route::get('nova', function () {
     return view('nova::index', ['collections' => Collection::all()]);
 })->name('nova.index');
 
+Route::post('nova/connection', function (Request $request) {
+    abort_unless(auth()->user()?->isSuper(), 403);
+    try {
+        return response()->json(\InSpace\NovaStatamic\Connection::handle(storage_path('app/private/nova-connection'),
+            (string)config('app.key'), $request->all()));
+    } catch (InvalidArgumentException|RuntimeException $e) {
+        return response()->json(['error'=>$e->getMessage()], 422);
+    }
+})->name('nova.connection');
+
 Route::post('nova/rules', function (Request $request) {
     abort_unless(auth()->user()?->can('configure collections'), 403);
     $data = $request->validate(['entry' => 'required|string', 'field' => 'required|string']);
@@ -19,7 +29,8 @@ Route::post('nova/rules', function (Request $request) {
     $field = $entry->blueprint()->fields()->all()->get($data['field']);
     abort_unless($field && in_array($field->type(), ['text', 'textarea'], true), 422);
     $available = $entry->blueprint()->fields()->all()->filter(fn ($f) => in_array($f->type(), ['text', 'textarea'], true))
-        ->mapWithKeys(fn ($f) => [$f->handle() => true])->all();
+        ->mapWithKeys(fn ($f) => [$f->handle() => !collect((array)$f->get('validate', []))
+            ->flatMap(fn ($rule) => explode('|', (string)$rule))->contains(fn ($rule) => str_starts_with($rule, 'required'))])->all();
     try {
         return response()->json(LayoutRules::handle(storage_path('app/private/nova-layouts'),
             [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all(), $available));
