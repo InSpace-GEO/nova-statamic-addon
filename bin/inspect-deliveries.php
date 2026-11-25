@@ -77,7 +77,8 @@ try {
         || !uuid($site) || !$token || preg_match('/[\r\n\x00]/', $token)) {
         throw new RuntimeException('Configure NOVA_SERVICE_URL, NOVA_SITE_ID and NOVA_SITE_TOKEN.');
     }
-    $draftId = in_array('--create-draft',$argv,true) ? getenv('NOVA_CREATE_DRAFT_DELIVERY') : null;
+    $report = in_array('--deliver-draft',$argv,true);
+    $draftId = ($report || in_array('--create-draft',$argv,true)) ? getenv('NOVA_CREATE_DRAFT_DELIVERY') : null;
     $actorId = getenv('NOVA_POSTING_USER_ID') ?: '';
     if ($draftId !== null && (!uuid($draftId) || !$actorId || !isset($directory))) {
         throw new RuntimeException('Draft creation requires a delivery UUID, posting user ID and the saved site connection.');
@@ -92,8 +93,12 @@ try {
     if ($cursor !== null && !\InSpace\NovaStatamic\DeliveryPage::decimalId($cursor)) {
         throw new RuntimeException('Invalid NOVA_DISCOVERY_CURSOR.');
     }
-    [$raw] = readService($path . '?limit=100' . ($cursor === null ? '' : '&cursor='.rawurlencode($cursor)), $token);
-    $page = \InSpace\NovaStatamic\DeliveryPage::parse($raw, $cursor);
+    if ($report) {
+        $page = ['items'=>[['id'=>$draftId]],'next_cursor'=>null];
+    } else {
+        [$raw] = readService($path . '?limit=100' . ($cursor === null ? '' : '&cursor='.rawurlencode($cursor)), $token);
+        $page = \InSpace\NovaStatamic\DeliveryPage::parse($raw, $cursor);
+    }
     $result = [];
     foreach ($page['items'] as $item) {
         $id = $item['id'] ?? null;
@@ -106,7 +111,7 @@ try {
             throw new RuntimeException('Snapshot integrity or attempt identity mismatch.');
         }
         $snapshot = json_decode($bytes, true, 64, JSON_THROW_ON_ERROR);
-        foreach (['id', 'content_item_version_id', 'source_sha256'] as $property) {
+        foreach (($report ? ['id'] : ['id', 'content_item_version_id', 'source_sha256']) as $property) {
             if (!isset($item[$property]) || ($snapshot[$property] ?? null) !== $item[$property]) {
                 throw new RuntimeException('Snapshot identity differs from discovery.');
             }
@@ -117,7 +122,10 @@ try {
         if ($record) { $record('Snapshot verified', $id); }
         $result[$id] = ['delivery_id' => $id, 'version_id' => $snapshot['content_item_version_id']];
         if ($id === $draftId) {
-            $result[$id]['draft_id'] = \InSpace\NovaStatamic\Connection::createDraft($directory,$key,$base,$site,$snapshot,$actorId);
+            $result[$id]['draft_id'] = $report
+                ? \InSpace\NovaStatamic\Connection::deliverDraft($directory,$key,$base,$site,$bytes,$actorId,$headers['x-nova-attempt-id'][0],$headers['etag'][0])
+                : \InSpace\NovaStatamic\Connection::createDraft($directory,$key,$base,$site,$snapshot,$actorId);
+            if ($report) { $record('Draft delivery confirmed',$id); }
             $draftCreated = true;
         }
         if ($planning) {

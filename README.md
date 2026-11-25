@@ -8,7 +8,7 @@ Open **NOVA connection** in the mapping editor to save the service origin, websi
 
 With saved credentials, run the delivery inspector with `--plan` to resolve each configured snapshot against its exact synchronized revision. It reports native destination field names and creation omissions. Missing optional values preserve existing content.
 
-For a single unpublished entry in a flat, undated collection, run the inspector with `--create-draft`, `NOVA_CREATE_DRAFT_DELIVERY` set to the delivery UUID and `NOVA_POSTING_USER_ID` set to the authorized native user ID. This mode requires the saved connection and a same-site URL matching the collection route. It creates an unpublished entry using the selected example and retains its native ID across retries. Receipts and publication updates are pending.
+For a single unpublished entry in a flat, undated collection, run the inspector with `--create-draft`, `NOVA_CREATE_DRAFT_DELIVERY` set to the delivery UUID and `NOVA_POSTING_USER_ID` set to the authorized native user ID. This mode requires the saved connection and a same-site URL matching the collection route. It creates an unpublished entry using the selected example and retains its native ID across retries. This command creates a local draft only.
 
 ## Guided layout editor
 
@@ -38,8 +38,12 @@ Use `docker compose stop` and `docker compose start` for an existing installatio
 
 ## Delivery compatibility
 
-This development version supports layout mapping and a same-origin design preview. Click a visible heading or text block to select its field when one native text value matches one block in the main content. Explicit `data-nova-field` markers take precedence. Use the field list for duplicate values, repeated blocks or text transformed by the template. Automatic delivery execution, multilingual writes, rich or repeated content, media imports and durable receipt recovery still need implementation and integration tests. The exception scenarios in [WordPress parity](docs/wordpress-parity.md) are acceptance criteria.
+This development version supports layout mapping and a same-origin design preview. Click a visible heading or text block to select its field when one native text value matches one block in the main content. Explicit `data-nova-field` markers take precedence. Use the field list for duplicate values, repeated blocks or text transformed by the template. Automatic delivery execution, multilingual writes, rich or repeated content, media imports and publication updates still need implementation and integration tests. The exception scenarios in [WordPress parity](docs/wordpress-parity.md) are acceptance criteria.
 
 The read-only command `php bin/inspect-deliveries.php` inspects the first page of discovery results using NOVA_SERVICE_URL, NOVA_SITE_ID and NOVA_SITE_TOKEN. It checks the site's identity, discovery identity, strong ETag and attempt header for each fetched snapshot. It outputs delivery identifiers and the cursor. Run `docker compose exec -T web sh /extension/tests/inspect-deliveries.sh` for the local fixture and rejected credential checks.
 
 Run `php tests/publication-policy.php` for the publication-status regression cases. An optional first argument accepts the pinned WordPress publication-policy PHP file for a differential check.
+
+For a selected draft delivery, `--deliver-draft` uses the same delivery UUID and posting user as `--create-draft` and requires a site token with `deliveries:read` and `receipts:write`. It fetches the selected delivery directly, journals its exact bytes and attempt, and waits for posting-service to acknowledge intake before writing. It checks the saved entry, mapped values and omissions before reporting its native ID, draft status and provisional URL. Retry the same command after a transport failure to replay the pending event. A completed attempt retains its receipt identity and drops the stored content bytes.
+
+Run `docker compose exec -T --user application web php /extension/tests/draft-receipts.php` to test both interrupted receipt stages on the local Statamic installation with the HTTP fixture.
