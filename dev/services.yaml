@@ -1,4 +1,5 @@
 title: Services
 route: '/services/{slug}'
 template: nova-service
+layout: nova-service-layout
 revisions: true

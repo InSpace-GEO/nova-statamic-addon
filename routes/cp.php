@@ -19,9 +19,11 @@ Route::post('nova/rules', function (Request $request) {
     abort_unless($entry && auth()->user()->can('edit', $entry), 403);
     $field = $entry->blueprint()->fields()->all()->get($data['field']);
     abort_unless($field && in_array($field->type(), ['text', 'textarea'], true), 422);
+    $available = $entry->blueprint()->fields()->all()->filter(fn ($f) => in_array($f->type(), ['text', 'textarea'], true))
+        ->mapWithKeys(fn ($f) => [$f->handle() => true])->all();
     try {
         return response()->json(LayoutRules::handle(storage_path('app/private/nova-layouts'),
-            [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all()));
+            [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all(), $available));
     } catch (InvalidArgumentException $error) {
         abort(422, $error->getMessage());
     }

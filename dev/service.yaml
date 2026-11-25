@@ -10,3 +10,7 @@ tabs:
             field: { type: textarea, display: Service description }
           - handle: editor_note
             field: { type: text, display: Editor note }
+          - handle: seo_title
+            field: { type: text, display: SEO title }
+          - handle: meta_description
+            field: { type: textarea, display: Meta description }
