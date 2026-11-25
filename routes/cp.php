@@ -32,10 +32,19 @@ Route::post('nova/rules', function (Request $request) {
         ->mapWithKeys(fn ($f) => [$f->handle() => !collect((array)$f->get('validate', []))
             ->flatMap(fn ($rule) => explode('|', (string)$rule))->contains(fn ($rule) => str_starts_with($rule, 'required'))])->all();
     try {
+        if ($request->input('operation') === 'sync') {
+            abort_unless(auth()->user()?->isSuper(), 403);
+            $scope = [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()];
+            $projection = LayoutRules::handle(storage_path('app/private/nova-layouts'), $scope, $data['field'],
+                ['operation'=>'project','name'=>$entry->title,'contentType'=>$request->input('contentType')], $available);
+            if ((string)$projection['revision'] !== $request->input('revision')) { throw new RuntimeException('Reload the newer saved layout.'); }
+            return response()->json(\InSpace\NovaStatamic\Connection::syncLayout(storage_path('app/private/nova-connection'),
+                (string)config('app.key'), $scope, $projection));
+        }
         return response()->json(LayoutRules::handle(storage_path('app/private/nova-layouts'),
             [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all(), $available));
-    } catch (InvalidArgumentException $error) {
-        abort(422, $error->getMessage());
+    } catch (InvalidArgumentException|RuntimeException $error) {
+        return response()->json(['error'=>$error->getMessage()],422);
     }
 })->name('nova.rules');
 
