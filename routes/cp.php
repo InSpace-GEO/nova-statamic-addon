@@ -51,6 +51,7 @@ Route::post('nova/rules', function (Request $request) {
             $projection = LayoutRules::handle(storage_path('app/private/nova-layouts'), $scope, $data['field'],
                 ['operation'=>'project','name'=>$entry->title,'contentType'=>$request->input('contentType')], $available, $valueTypes, true);
             if ((string)$projection['revision'] !== $request->input('revision')) { throw new RuntimeException('Reload the newer saved layout.'); }
+            $projection['example'] = \InSpace\NovaStatamic\DraftWriter::captureExample($entry);
             return response()->json(\InSpace\NovaStatamic\Connection::syncLayout(storage_path('app/private/nova-connection'),
                 (string)config('app.key'), $scope, $projection));
         }

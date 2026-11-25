@@ -45,8 +45,26 @@ try {
     if (!preg_match('/^HTTP\/\S+ 404\b/', $headers[0] ?? '')) { throw new RuntimeException('Draft is guest-visible or the storefront is unavailable.'); }
     try { DraftWriter::create($dir,['url'=>$example->absoluteUrl()]+$delivery,$plan,$actor->id()); throw new LogicException('Occupied URL accepted.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'already in use')) { throw $e; } }
+    $source = Entry::make()->collection('werkgebieden')->blueprint('regio')->locale($example->locale())
+        ->slug($slug.'-example')->published(false)->data($example->data()->all())->set('intro','Captured introduction');
+    $source->save();
+    $captured = ['example'=>DraftWriter::captureExample($source)]+$plan;
+    $captured['scope'][3] = $source->id();
+    $source->set('intro','Changed after sync')->save();
+    $source->delete();
+    $frozenDelivery = ['url'=>$delivery['url'].'-frozen']+$delivery;
+    $frozen = Entry::find(DraftWriter::create($dir,$frozenDelivery,$captured,$actor->id()));
+    if ($frozen->published() || $frozen->get('intro') !== 'Captured introduction'
+        || $frozen->get('body_heading') !== 'Lokale inspectie' || $frozen->data()->has('aside_heading')) {
+        throw new RuntimeException('Deleted example changed the synchronized draft.');
+    }
+    try { DraftWriter::create($dir,$frozenDelivery,$captured,'missing-user'); throw new LogicException('Unknown posting user accepted.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'posting user')) { throw $e; } }
+    echo "Captured Statamic design survived editing and deleting its example\n";
     echo "Native draft creation, mapped fields, omissions, sibling preservation, URL ownership, guest visibility and replay passed\n";
 } finally {
+    if (isset($source) && $source->id() && Entry::find($source->id()) && $source->slug() === $slug.'-example') { $source->delete(); }
+    if (isset($frozen) && $frozen && !$frozen->published() && $frozen->slug() === $slug.'-frozen') { $frozen->delete(); }
     if (isset($omitted) && $omitted && !$omitted->published() && $omitted->slug() === $slug.'-omit') { $omitted->delete(); }
     if (isset($draft) && $draft && !$draft->published() && $draft->slug() === $slug) { $draft->delete(); }
     foreach (glob($dir.'/*') as $f) { unlink($f); }

@@ -12,6 +12,8 @@ For a single unpublished entry in a flat, undated collection, run the inspector 
 
 ## Guided layout editor
 
+Sync captures the example entry's stored field values in private revision storage. Later edits or deletion of the example leave those values available for deliveries using that revision. The posting user still needs permission for the destination collection and site. Sync again to capture edits. Revisions saved before example capture continue to read the live entry.
+
 New layouts share their field rules across examples of the same destination and NOVA content type. When you choose another example in step 2, saving asks you to confirm the change. Syncing that revision keeps the posting-service template ID. Deliveries for an earlier revision still refer to its original example. Layouts saved before this change keep their example-specific history.
 
 The editor follows the WordPress plugin’s static-layout workflow. Choose the NOVA content type and native destination, choose an example, then configure its content rules. Select a field from the list or click a uniquely identified field on the page. The preview displays the existing page and outlines the selected field. Posting-service performs content adaptation.

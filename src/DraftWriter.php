@@ -8,6 +8,11 @@ use Statamic\Facades\User;
 
 final class DraftWriter
 {
+    public static function captureExample(\Statamic\Contracts\Entries\Entry $entry): array
+    {
+        return $entry->data()->except(['updated_at','updated_by'])->all();
+    }
+
     private static function store(string $path, array $record): void
     {
         $tmp = tempnam(dirname($path),'draft-');
@@ -28,7 +33,16 @@ final class DraftWriter
             throw new RuntimeException('This delivery requires another publication policy or has no source identity.');
         }
         [$locale,$collection,$blueprint,$exampleId] = $plan['scope'];
-        $example = Entry::find($exampleId);
+        if (isset($plan['example'])) {
+            $destination = \Statamic\Facades\Collection::findByHandle($collection);
+            if (!$destination || !$destination->sites()->contains($locale) || !$destination->entryBlueprint($blueprint)) {
+                throw new RuntimeException('The synchronized site, collection or blueprint is unavailable.');
+            }
+            // Evaluate native entry permissions with the captured author and current destination.
+            $example = Entry::make()->collection($collection)->blueprint($blueprint)->locale($locale)->data($plan['example']);
+        } else {
+            $example = Entry::find($exampleId);
+        }
         $actor = User::find($actorId);
         if (!$example || !$actor || $example->locale() !== $locale || $example->collectionHandle() !== $collection
             || $example->blueprint()->handle() !== $blueprint || !$actor->can('edit',$example)
