@@ -49,13 +49,13 @@ Route::post('nova/rules', function (Request $request) {
             abort_unless(auth()->user()?->isSuper(), 403);
             $scope = [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()];
             $projection = LayoutRules::handle(storage_path('app/private/nova-layouts'), $scope, $data['field'],
-                ['operation'=>'project','name'=>$entry->title,'contentType'=>$request->input('contentType')], $available, $valueTypes);
+                ['operation'=>'project','name'=>$entry->title,'contentType'=>$request->input('contentType')], $available, $valueTypes, true);
             if ((string)$projection['revision'] !== $request->input('revision')) { throw new RuntimeException('Reload the newer saved layout.'); }
             return response()->json(\InSpace\NovaStatamic\Connection::syncLayout(storage_path('app/private/nova-connection'),
                 (string)config('app.key'), $scope, $projection));
         }
         $layout = LayoutRules::handle(storage_path('app/private/nova-layouts'),
-            [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all(), $available, $valueTypes);
+            [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all(), $available, $valueTypes, true);
         $samples = [];
         foreach (array_keys($available) as $handle) {
             $value = $entry->get($handle);
