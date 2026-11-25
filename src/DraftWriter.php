@@ -23,13 +23,15 @@ final class DraftWriter
     }
 
     /** Create an unpublished entry for one verified snapshot. Never adopt an existing URL. */
-    public static function create(string $directory, array $delivery, array $plan, string $actorId): string
+    public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false): string
     {
         foreach (['client_id','domain_id','url_id','content_item_id','content_item_version_id'] as $identity) {
             if (!DeliveryPage::decimalId($delivery[$identity] ?? null)) { throw new RuntimeException('Missing native delivery source identity.'); }
         }
+        $intent = PublicationPolicy::resolve($delivery, 'draft');
+        $publish = $intent === 'publish' && $allowPublish;
         if (!is_int($delivery['version_number'] ?? null) || $delivery['version_number'] < 1
-            || isset($delivery['url_family']) || PublicationPolicy::resolve($delivery, 'draft') !== 'draft') {
+            || isset($delivery['url_family']) || (!$publish && $intent !== 'draft')) {
             throw new RuntimeException('This delivery requires another publication policy or has no source identity.');
         }
         [$locale,$collection,$blueprint,$exampleId] = $plan['scope'];
@@ -59,7 +61,7 @@ final class DraftWriter
         if (!is_string($url) || !filter_var($url,FILTER_VALIDATE_URL)) { throw new RuntimeException('A native destination URL is required.'); }
         $slug = basename(rtrim(parse_url($url,PHP_URL_PATH) ?? '', '/'));
         if ($slug === '' || Str::slug($slug) !== $slug) { throw new RuntimeException('Unsupported destination slug.'); }
-        $candidate = Entry::make()->collection($collection)->blueprint($blueprint)->locale($locale)->slug($slug)->published(false);
+        $candidate = Entry::make()->collection($collection)->blueprint($blueprint)->locale($locale)->slug($slug)->published($publish);
         if (rtrim($candidate->absoluteUrl(),'/') !== rtrim($url,'/')) { throw new RuntimeException('The destination does not match this site and collection route.'); }
 
         $data = $example->data()->all();
@@ -80,6 +82,7 @@ final class DraftWriter
         unset($data['updated_by'],$data['updated_at'],$data['author']);
         if ($fields->has('author')) { $data['author'] = $actorId; }
         $candidate->data($data);
+        if ($publish && !$actor->can('publish',$candidate)) { throw new RuntimeException('The posting user cannot publish in this collection.'); }
 
         if (!is_dir($directory) && !mkdir($directory,0700,true) && !is_dir($directory)) { throw new RuntimeException('Draft storage unavailable.'); }
         $path = $directory.'/'.hash('sha256',json_encode([$locale,rtrim($url,'/')],JSON_THROW_ON_ERROR));
@@ -97,7 +100,7 @@ final class DraftWriter
             }
             $existing = Entry::find($record['id']);
             if ($existing) {
-                if ($existing->published() || $existing->absoluteUrl() !== $candidate->absoluteUrl() || $existing->blueprint()->handle() !== $blueprint
+                if ($existing->published() !== $publish || $existing->absoluteUrl() !== $candidate->absoluteUrl() || $existing->blueprint()->handle() !== $blueprint
                     || $existing->collectionHandle() !== $collection || !$actor->can('edit',$existing)) {
                     throw new RuntimeException('The retained draft requires review.');
                 }
@@ -106,7 +109,7 @@ final class DraftWriter
             }
             if (!empty($record['committed'])) { throw new RuntimeException('The previously saved native draft was removed.'); }
             if (Entry::findByUri($candidate->uri(),$locale)) { throw new RuntimeException('The destination URL is already in use.'); }
-            $candidate->blueprint()->fields()->addValues(['slug'=>$slug,'published'=>false]+$data)
+            $candidate->blueprint()->fields()->addValues(['slug'=>$slug,'published'=>$publish]+$data)
                 ->validator()->withReplacements(['collection'=>$collection,'site'=>$locale])->validate();
             $candidate->id($record['id']);
             if (!$candidate->save()) { throw new RuntimeException('Statamic could not save this draft.'); }

@@ -15,6 +15,7 @@
         <label>Ready webhook notification URL<input readonly value="{{ route('nova.ready') }}"></label>
         <label>Notification signing secret<input type="password" name="webhook_secret" autocomplete="new-password"></label>
         <label>Posting user<input type="email" name="posting_user_email" placeholder="editor@example.com"></label>
+        <label>Webhook publication mode<select name="publication_mode"><option value="draft">Accept draft deliveries only</option><option value="delivery">Allow deliveries to publish new entries</option></select></label>
         <button type="submit" class="nova-button nova-button-primary">Save connection</button>
       </fieldset>
     </form>
