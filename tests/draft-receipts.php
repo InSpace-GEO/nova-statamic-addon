@@ -2,12 +2,6 @@
 
 use Statamic\Facades\Entry;
 use Statamic\Facades\User;
-$dir = sys_get_temp_dir().'/nova-draft-'.bin2hex(random_bytes(10));
-$storage = $dir.'/scheduler';
-foreach (['framework/cache/data','framework/views','framework/sessions','statamic/tmp','logs'] as $path) {
-    mkdir($storage.'/'.$path,0700,true);
-}
-$_ENV['LARAVEL_STORAGE_PATH'] = $storage;
 require '/app/vendor/autoload.php';
 $app = require '/app/bootstrap/app.php';
 $app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
@@ -17,7 +11,7 @@ if (!$example || rtrim($example->absoluteUrl(),'/') !== 'http://localhost:18752/
     throw new RuntimeException('This test requires the local Werkgebieden fixture.');
 }
 $actor = User::findByEmail('editor@example.test');
-
+$dir = sys_get_temp_dir().'/nova-draft-'.bin2hex(random_bytes(10));
 $slug = 'nova-test-'.bin2hex(random_bytes(6));
 $delivery = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0000-4000-8000-000000000002',
     'client_id'=>'11','domain_id'=>'12','content_item_id'=>'13','version_number'=>1,
@@ -25,7 +19,7 @@ $delivery = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0
     'language'=>$example->site()->locale(),'url'=>'http://localhost:18752/werkgebieden/'.$slug,'publication_status'=>'draft'];
 $plan = ['scope'=>[$example->locale(),'werkgebieden','regio',$example->id()],
     'values'=>['body_heading'=>'Lokale inspectie','body'=>'0'],'omit_on_create'=>['aside_heading']];
-
+mkdir($dir,0700);
 $socket = stream_socket_server('tcp://127.0.0.1:0');
 $address = stream_socket_get_name($socket,false);
 fclose($socket);
@@ -89,49 +83,12 @@ try {
         || $history[2]['publication']['native']['id'] !== $id || $history[2]['publication']['url_status'] !== 'provisional') {
         throw new RuntimeException('Incorrect receipt identity, order or native evidence.');
     }
-    // The scheduler and its child both use a separate connection and Laravel storage root.
-    $private = storage_path('app/private/nova-connection');
-    $settings = ['operation'=>'save','base_url'=>$origin,'site_id'=>$site,'token'=>'local-receipt-test'];
-    $scheduler = $app->make(\Illuminate\Console\Scheduling\Schedule::class);
-    $task = collect($scheduler->events())->first(fn ($event) => $event->description === 'nova-draft-deliveries');
-    if (!$task || $task->expression !== '* * * * *' || $task->filtersPass($app)) { throw new RuntimeException('Unexpected default schedule.'); }
-    $siteKey = (string)config('app.key');
-    \InSpace\NovaStatamic\Connection::handle($private,$siteKey,$settings+['posting_user_id'=>$actor->id(),'posting_user_email'=>$actor->email()]);
-    if (!$task->filtersPass($app)) { throw new RuntimeException('Enabled task skipped.'); }
-    $scheduledFolder = $private.'/templates/'.basename($folder);
-    mkdir($scheduledFolder,0700,true);
-    copy($folder.'/'.$template.'-1.json',$scheduledFolder.'/'.$template.'-1.json');
-    $delivery['url'] .= '-scheduled';
-    $delivery['id'] = '00000000-0000-4000-8000-000000000008';
-    file_put_contents($dir.'/history.snapshot',json_encode($delivery,JSON_THROW_ON_ERROR));
-    $task->sendOutputTo($dir.'/scheduled-result');
-    for ($pass=0;$pass<2;$pass++) {
-        $task->run($app);
-        $output = file_get_contents($dir.'/scheduled-result');
-        $result = json_decode($output,true);
-        if ($task->exitCode !== 0 || ($result['pending'] ?? null) !== 0 || count($result['items']) !== 1-$pass) {
-            throw new RuntimeException('Scheduled run failed (exit '.var_export($task->exitCode,true).', command '.$task->buildCommand().'): '.$output);
-        }
-    }
-    $events = json_decode(file_get_contents($dir.'/history'),true);
-    if (count($events) !== count($history)+2 || end($events)['kind'] !== 'publication_succeeded') {
-        throw new RuntimeException('Missing scheduled draft receipt.');
-    }
-    \Statamic\Facades\Stache::clear();
-    $scheduledDraft = Entry::find(end($events)['publication']['native']['id']);
-    if (!$scheduledDraft || $scheduledDraft->published() || $scheduledDraft->slug() !== $slug.'-scheduled'
-        || $scheduledDraft->get('body_heading') !== 'Lokale inspectie') { throw new RuntimeException('Unexpected scheduled entry.'); }
-    \InSpace\NovaStatamic\Connection::handle($private,$siteKey,$settings+['posting_user_id'=>'','posting_user_email'=>'']);
-    if ($task->filtersPass($app)) { throw new RuntimeException('Disabled task still runs.'); }
-    echo "Laravel scheduled polling created and acknowledged one unpublished entry, resumed its cursor, and respected opt-out.\n";
     echo "Receipt retries replayed both events around one verified native draft.\n";
 } finally {
     proc_terminate($service);
     proc_close($service);
     $draft = Entry::findByUri('/werkgebieden/'.$slug,$example->locale());
     if ($draft && !$draft->published() && $draft->slug() === $slug) { $draft->delete(); }
-    $scheduledDraft = Entry::findByUri('/werkgebieden/'.$slug.'-scheduled',$example->locale());
-    if ($scheduledDraft && !$scheduledDraft->published() && $scheduledDraft->slug() === $slug.'-scheduled') { $scheduledDraft->delete(); }
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
     foreach ($files as $file) { $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname()); }
     rmdir($dir);

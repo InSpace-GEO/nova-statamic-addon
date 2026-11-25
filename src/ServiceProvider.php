@@ -2,7 +2,6 @@
 
 namespace InSpace\NovaStatamic;
 
-use Illuminate\Console\Scheduling\Schedule;
 use Statamic\Facades\CP\Nav;
 use Statamic\Providers\AddonServiceProvider;
 
@@ -10,20 +9,15 @@ final class ServiceProvider extends AddonServiceProvider
 {
     protected $routes = ['cp' => __DIR__ . '/../routes/cp.php'];
 
-    protected function schedule(Schedule $schedule)
-    {
-        $schedule->exec(escapeshellarg(PHP_BINARY), [__DIR__.'/../bin/inspect-deliveries.php','--scheduled-drafts'])
-            ->name('nova-draft-deliveries')->everyMinute()
-            ->when(static function () {
-                $directory = storage_path('app/private/nova-connection');
-                if (!is_file($directory.'/connection.bin')) { return false; }
-                $connection = Connection::inspection($directory,(string)config('app.key'),['operation'=>'cliCredentials']);
-                return $connection['posting_user_id'] !== '';
-            });
-    }
-
     public function bootAddon()
     {
+        \Illuminate\Support\Facades\Route::post('nova/posting/ready', function (\Illuminate\Http\Request $request) {
+            $status = Connection::acceptReady(storage_path('app/private/nova-connection'),(string)config('app.key'),
+                $request->getContent(),(string)$request->header('X-Nova-Timestamp'),(string)$request->header('X-Nova-Signature'));
+            if ($status === 202) { ReadyWake::runAfterResponse(base_path(),dirname(__DIR__).'/bin/inspect-deliveries.php'); }
+            return response()->json($status === 202 ? ['accepted'=>true,'wake_accepted'=>true] : ['accepted'=>false],
+                $status,['Cache-Control'=>'private, no-store']);
+        })->name('nova.ready');
         $this->loadViewsFrom(__DIR__ . '/../resources/views', 'nova');
         Nav::extend(function ($nav) {
             $nav->create('NOVA')->section('Tools')->route('nova.index')

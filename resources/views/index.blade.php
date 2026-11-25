@@ -12,9 +12,9 @@
         <label>NOVA service URL<input type="url" name="base_url" required></label>
         <label>Website identifier (UUID)<input name="site_id" required></label>
         <label>Website access token<input type="password" name="token" autocomplete="new-password"></label>
+        <label>Ready webhook notification URL<input readonly value="{{ route('nova.ready') }}"></label>
         <label>Notification signing secret<input type="password" name="webhook_secret" autocomplete="new-password"></label>
-        <label>Scheduled draft posting user<input type="email" name="posting_user_email" aria-describedby="nova-schedule-help" placeholder="editor@example.com"></label>
-        <p id="nova-schedule-help">Enter a Statamic user’s email to check for deliveries every minute through Laravel’s scheduler. Leave blank to turn off scheduled drafts.</p>
+        <label>Posting user<input type="email" name="posting_user_email" placeholder="editor@example.com"></label>
         <button type="submit" class="nova-button nova-button-primary">Save connection</button>
       </fieldset>
     </form>
