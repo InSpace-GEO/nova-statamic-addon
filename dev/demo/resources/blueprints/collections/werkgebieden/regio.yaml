@@ -21,3 +21,5 @@ tabs:
             field: { type: textarea, display: Metaomschrijving }
           - handle: onderwerpen
             field: { type: terms, taxonomies: [onderwerpen], display: Onderwerpen }
+          - handle: afspraak_link
+            field: { type: link, display: Afspraaklink }

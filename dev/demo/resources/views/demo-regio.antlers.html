@@ -1,4 +1,5 @@
 <main class="regio"><header><small>Werkgebieden</small><h1>{{ title | entities }}</h1><p>{{ intro | entities }}</p></header>
 <article>{{ if body_heading }}<h2>{{ body_heading | entities }}</h2>{{ /if }}<p>{{ body | entities }}</p></article>
 <aside>{{ if aside_heading }}<h2>{{ aside_heading | entities }}</h2>{{ /if }}<p>{{ gebied | entities }}</p></aside>
+{{ if afspraak_link }}<a href="{{ afspraak_link | entities }}">Plan een inspectie</a>{{ /if }}
 <footer>{{ onderwerpen }}<a href="{{ url }}">{{ title | entities }}</a> {{ /onderwerpen }}</footer></main>

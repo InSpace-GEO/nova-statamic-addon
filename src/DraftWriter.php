@@ -51,8 +51,13 @@ final class DraftWriter
         $data = $example->data()->all();
         $fields = $example->blueprint()->fields()->all();
         foreach (array_keys($plan['values'] + array_fill_keys($plan['omit_on_create'],true)) as $handle) {
-            if (!$fields->has($handle) || !in_array($fields->get($handle)->type(), ['text','textarea'],true)
-                || in_array($handle,['slug','id','blueprint','template','layout','origin','author','published'],true)) {
+            $field = $fields->get($handle);
+            $type = $field ? NativeField::valueType($field) : null;
+            $writing = array_key_exists($handle,$plan['values']);
+            $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
+            if (!$type || in_array($handle,['slug','id','blueprint','template','layout','origin','author','published'],true)
+                || ($writing && ($type !== $expected || ($type === 'url' && !NativeField::validUrl($plan['values'][$handle]))))
+                || (!$writing && $field->isRequired())) {
                 throw new RuntimeException('A mapped field changed or controls native entry identity.');
             }
         }

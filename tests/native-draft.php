@@ -18,14 +18,28 @@ $delivery = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0
     'url_id'=>'100','content_item_version_id'=>'101','source_sha256'=>str_repeat('e',64),
     'language'=>$example->site()->locale(),'url'=>'http://localhost:18752/werkgebieden/'.$slug,'publication_status'=>'draft'];
 $plan = ['scope'=>[$example->locale(),'werkgebieden','regio',$example->id()],
-    'values'=>['body_heading'=>'Lokale inspectie','body'=>'0'],'omit_on_create'=>['aside_heading']];
+    'values'=>['body_heading'=>'Lokale inspectie','body'=>'0','afspraak_link'=>'https://example.org/inspectie?ref=nova'],'url_fields'=>['afspraak_link'],'omit_on_create'=>['aside_heading']];
 try {
     $id = DraftWriter::create($dir,$delivery,$plan,$actor->id());
     $draft = Entry::find($id);
     if (!$draft || $draft->published() || $draft->get('body_heading') !== 'Lokale inspectie' || $draft->get('body') !== '0'
+        || $draft->get('afspraak_link') !== 'https://example.org/inspectie?ref=nova'
+        || (string)$draft->augmentedValue('afspraak_link')->value() !== 'https://example.org/inspectie?ref=nova'
         || $draft->data()->has('aside_heading') || $draft->get('intro') !== $example->get('intro')
         || $draft->absoluteUrl() !== $delivery['url'] || DraftWriter::create($dir,$delivery,$plan,$actor->id()) !== $id) {
         throw new RuntimeException('Native draft or replay did not match.');
+    }
+    $wrongType = $plan;
+    unset($wrongType['url_fields']);
+    try { DraftWriter::create($dir,$delivery,$wrongType,$actor->id()); throw new LogicException('Changed field type accepted.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'mapped field changed')) { throw $e; } }
+    $omitPlan = $plan;
+    unset($omitPlan['values']['afspraak_link']);
+    $omitPlan['omit_on_create'][] = 'afspraak_link';
+    $omitDelivery = ['url'=>$delivery['url'].'-omit']+$delivery;
+    $omitted = Entry::find(DraftWriter::create($dir,$omitDelivery,$omitPlan,$actor->id()));
+    if ($omitted->data()->has('afspraak_link') || !$example->data()->has('afspraak_link')) {
+        throw new RuntimeException('Link omission changed the example or left a value.');
     }
     $headers = get_headers('http://127.0.0.1'.$draft->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
     if (!preg_match('/^HTTP\/\S+ 404\b/', $headers[0] ?? '')) { throw new RuntimeException('Draft is guest-visible or the storefront is unavailable.'); }
@@ -33,6 +47,7 @@ try {
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'already in use')) { throw $e; } }
     echo "Native draft creation, mapped fields, omissions, sibling preservation, URL ownership, guest visibility and replay passed\n";
 } finally {
+    if (isset($omitted) && $omitted && !$omitted->published() && $omitted->slug() === $slug.'-omit') { $omitted->delete(); }
     if (isset($draft) && $draft && !$draft->published() && $draft->slug() === $slug) { $draft->delete(); }
     foreach (glob($dir.'/*') as $f) { unlink($f); }
     if (is_dir($dir)) { rmdir($dir); }

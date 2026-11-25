@@ -5,6 +5,7 @@ use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
 use Illuminate\Http\Request;
 use InSpace\NovaStatamic\LayoutRules;
+use InSpace\NovaStatamic\NativeField;
 
 Route::get('nova', function () {
     abort_unless(auth()->user()?->can('configure collections'), 403);
@@ -27,8 +28,10 @@ Route::post('nova/rules', function (Request $request) {
     $entry = Entry::find($data['entry']);
     abort_unless($entry && auth()->user()->can('edit', $entry), 403);
     $field = $entry->blueprint()->fields()->all()->get($data['field']);
-    abort_unless($field && in_array($field->type(), ['text', 'textarea'], true), 422);
-    $available = $entry->blueprint()->fields()->all()->filter(fn ($f) => in_array($f->type(), ['text', 'textarea'], true))
+    abort_unless($field && NativeField::valueType($field), 422);
+    $editable = $entry->blueprint()->fields()->all()->filter(fn ($f) => NativeField::valueType($f));
+    $valueTypes = $editable->mapWithKeys(fn ($f) => [$f->handle()=>NativeField::valueType($f)])->all();
+    $available = $editable
         ->mapWithKeys(fn ($f) => [$f->handle() => !collect((array)$f->get('validate', []))
             ->flatMap(fn ($rule) => explode('|', (string)$rule))->contains(fn ($rule) => str_starts_with($rule, 'required'))])->all();
     try {
@@ -36,16 +39,19 @@ Route::post('nova/rules', function (Request $request) {
             abort_unless(auth()->user()?->isSuper(), 403);
             $scope = [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()];
             $projection = LayoutRules::handle(storage_path('app/private/nova-layouts'), $scope, $data['field'],
-                ['operation'=>'project','name'=>$entry->title,'contentType'=>$request->input('contentType')], $available);
+                ['operation'=>'project','name'=>$entry->title,'contentType'=>$request->input('contentType')], $available, $valueTypes);
             if ((string)$projection['revision'] !== $request->input('revision')) { throw new RuntimeException('Reload the newer saved layout.'); }
             return response()->json(\InSpace\NovaStatamic\Connection::syncLayout(storage_path('app/private/nova-connection'),
                 (string)config('app.key'), $scope, $projection));
         }
         $layout = LayoutRules::handle(storage_path('app/private/nova-layouts'),
-            [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all(), $available);
+            [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all(), $available, $valueTypes);
         $samples = [];
         foreach (array_keys($available) as $handle) {
             $value = $entry->get($handle);
+            if ($valueTypes[$handle] === 'url' && is_string($value) && $value !== '') {
+                $value = (string)$entry->augmentedValue($handle)->value();
+            }
             if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
         }
         return response()->json($layout + ['previewValues'=>$samples]);

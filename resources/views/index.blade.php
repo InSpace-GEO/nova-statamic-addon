@@ -42,7 +42,7 @@
 @foreach ($collection->entryBlueprints() as $blueprint)
 @php
     $fields = $blueprint->fields()->all();
-    $editable = $fields->filter(fn ($f) => in_array($f->type(), ['text', 'textarea'], true));
+    $editable = $fields->filter(fn ($f) => \InSpace\NovaStatamic\NativeField::valueType($f));
 @endphp
 <section class="nova-editor">
   <header class="nova-head"><h2>{{ $collection->title() }} · {{ $blueprint->title() }}</h2></header>
@@ -56,7 +56,7 @@
         @endforeach
         </select></label>
         <label>Destination field<select name="field" required>
-        @foreach ($editable as $field)<option value="{{ $field->handle() }}">{{ $field->display() }}</option>@endforeach
+        @foreach ($editable as $field)<option value="{{ $field->handle() }}" data-value-type="{{ \InSpace\NovaStatamic\NativeField::valueType($field) }}">{{ $field->display() }}</option>@endforeach
         </select></label>
         <div class="nova-rules">
           <fieldset data-rule-inputs disabled>

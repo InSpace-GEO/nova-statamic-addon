@@ -10,4 +10,5 @@ body_heading: Lokale dienstverlening
 aside_heading: Werkgebied
 seo_title: "Rioolinspectie in Roermond | Leidingwijzer"
 meta_description: "Een voorbeeld van een lokale landingspagina voor woningen en winkelpanden."
+afspraak_link: /services/example
 ---
