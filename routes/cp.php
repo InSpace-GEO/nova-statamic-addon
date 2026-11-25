@@ -25,8 +25,9 @@ Route::post('nova/connection', function (Request $request) {
             $input['posting_user_id'] = $actor?->id() ?? '';
             $input['posting_user_email'] = $actor?->email() ?? '';
         }
-        return response()->json(\InSpace\NovaStatamic\Connection::handle(storage_path('app/private/nova-connection'),
-            (string)config('app.key'), $input));
+        $result = \InSpace\NovaStatamic\Connection::handle(storage_path('app/private/nova-connection'),(string)config('app.key'),$input);
+        if ($result['resume_discovery']) { \InSpace\NovaStatamic\ReadyWake::runAfterResponse(base_path(),dirname(__DIR__).'/bin/inspect-deliveries.php'); }
+        return response()->json($result);
     } catch (InvalidArgumentException|RuntimeException $e) {
         return response()->json(['error'=>$e->getMessage()], 422);
     }

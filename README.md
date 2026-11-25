@@ -4,6 +4,8 @@ Open NOVA field mapping in the CMS admin to configure a layout using an existing
 
 ## NOVA connection and delivery logs
 
+If posting-service rejects delivery discovery with HTTP 401 or 403, **NOVA connection** shows the rejection. Check the website token and its delivery-read permission, then choose **Save connection** to recheck access and resume a waiting notification from its saved cursor.
+
 The webhook defaults to draft deliveries. To allow posting-service to publish new entries, select **Allow deliveries to publish new entries** under **Webhook publication mode** and assign a posting user with publish permission. An explicit publish delivery creates a public entry in a supported flat, undated collection and returns its final URL. Demo routes and deliveries without publication intent create drafts. The manual draft commands retain their draft-only behavior.
 
 Open **NOVA connection** in the mapping editor to save the service origin, website UUID, access token and notification signing secret. Administrators can refresh released deliveries from posting-service. Run the existing `bin/inspect-deliveries.php` command from the CMS root with the service environment variables unset to use the saved connection and record verified snapshots or failed inspections in the local delivery log. Explicit environment credentials keep their previous standalone behavior.
