@@ -1,0 +1,4 @@
+title: Services
+route: '/services/{slug}'
+template: nova-service
+revisions: true

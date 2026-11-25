@@ -1,0 +1,16 @@
+services:
+  web:
+    image: webdevops/php-nginx:8.3
+    ports:
+      - "127.0.0.1:18752:80"
+    environment:
+      WEB_DOCUMENT_ROOT: /app/public
+      PHP_MEMORY_LIMIT: 1G
+      STATAMIC_PRO_ENABLED: "true"
+      STATAMIC_REVISIONS_ENABLED: "true"
+    working_dir: /app
+    volumes:
+      - site:/app
+      - .:/extension:ro
+volumes:
+  site:

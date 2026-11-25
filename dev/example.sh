@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+cd /app
+mkdir -p resources/blueprints/collections/services content/collections/services
+cp /extension/dev/services.yaml content/collections/services.yaml
+cp /extension/dev/service.yaml resources/blueprints/collections/services/service.yaml
+cp /extension/dev/example.md content/collections/services/example.md
+cp /extension/dev/nova-service.antlers.html resources/views/nova-service.antlers.html
+chown -R application:application content resources/blueprints
+su -s /bin/sh application -c 'php please stache:clear && php please stache:warm'

@@ -1,0 +1,24 @@
+{
+  "name": "inspace/nova-statamic-addon",
+  "description": "Nova Statamic Addon",
+  "type": "statamic-addon",
+  "require": {
+    "php": "^8.3",
+    "statamic/cms": "^6.0"
+  },
+  "autoload": {
+    "psr-4": {
+      "InSpace\\NovaStatamic\\": "src/"
+    }
+  },
+  "extra": {
+    "statamic": {
+      "name": "NOVA"
+    },
+    "laravel": {
+      "providers": [
+        "InSpace\\NovaStatamic\\ServiceProvider"
+      ]
+    }
+  }
+}

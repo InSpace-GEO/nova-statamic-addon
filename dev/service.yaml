@@ -1,0 +1,12 @@
+title: Service
+tabs:
+  main:
+    display: Content
+    sections:
+      - fields:
+          - handle: title
+            field: { type: text, display: Title, validate: required }
+          - handle: service_copy
+            field: { type: textarea, display: Service description }
+          - handle: editor_note
+            field: { type: text, display: Editor note }
