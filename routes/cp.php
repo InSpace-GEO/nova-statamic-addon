@@ -36,10 +36,10 @@ Route::get('nova/editor.css', fn () => response()->file(__DIR__ . '/../resources
 ]))->name('nova.editor-style');
 
 Route::get('nova/mapping-brand.css', fn () => response()->file(__DIR__ . '/../resources/nova/mapping-brand.css', ['Content-Type' => 'text/css']));
-Route::get('nova/brand/{asset}', function (string $asset) {
+Route::get('nova/brand/{brandFile}', function (string $brandFile) {
     $types = ['space-grotesk.ttf' => 'font/ttf', 'inspace-wordmark.svg' => 'image/svg+xml'];
-    abort_unless(isset($types[$asset]), 404);
-    return response()->file(__DIR__ . '/../resources/nova/brand/' . $asset, ['Content-Type' => $types[$asset]]);
+    abort_unless(isset($types[$brandFile]), 404);
+    return response()->file(__DIR__ . '/../resources/nova/brand/' . $brandFile, ['Content-Type' => $types[$brandFile]]);
 });
 
 Route::post('nova/draft', function (Request $request) {
