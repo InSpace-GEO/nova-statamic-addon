@@ -1,0 +1,98 @@
+<?php
+namespace InSpace\NovaStatamic;
+
+use Illuminate\Support\Str;
+use RuntimeException;
+use Statamic\Facades\Entry;
+use Statamic\Facades\User;
+
+final class DraftWriter
+{
+    private static function store(string $path, array $record): void
+    {
+        $tmp = tempnam(dirname($path),'draft-');
+        try {
+            $bytes = json_encode($record,JSON_THROW_ON_ERROR);
+            if (!$tmp || file_put_contents($tmp,$bytes) !== strlen($bytes) || !rename($tmp,$path)) { throw new RuntimeException('Could not persist draft identity.'); }
+        } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
+    }
+
+    /** Create an unpublished entry for one verified snapshot. Never adopt an existing URL. */
+    public static function create(string $directory, array $delivery, array $plan, string $actorId): string
+    {
+        foreach (['client_id','domain_id','url_id','content_item_id','content_item_version_id'] as $identity) {
+            if (!DeliveryPage::decimalId($delivery[$identity] ?? null)) { throw new RuntimeException('Missing native delivery source identity.'); }
+        }
+        if (!is_int($delivery['version_number'] ?? null) || $delivery['version_number'] < 1
+            || isset($delivery['url_family']) || PublicationPolicy::resolve($delivery, 'draft') !== 'draft') {
+            throw new RuntimeException('This delivery requires another publication policy or has no source identity.');
+        }
+        [$locale,$collection,$blueprint,$exampleId] = $plan['scope'];
+        $example = Entry::find($exampleId);
+        $actor = User::find($actorId);
+        if (!$example || !$actor || $example->locale() !== $locale || $example->collectionHandle() !== $collection
+            || $example->blueprint()->handle() !== $blueprint || !$actor->can('edit',$example)
+            || !$actor->can('create', [\Statamic\Contracts\Entries\Entry::class,$example->collection(),$example->site()])) {
+            throw new RuntimeException('The example or the authorized posting user is unavailable.');
+        }
+        $language = strtolower(str_replace('_','-',(string)($delivery['language'] ?? '')));
+        $siteLanguage = strtolower(str_replace('_','-', $example->site()->locale()));
+        if (!in_array($language, [$siteLanguage, strtolower($example->site()->shortLocale())], true)
+            || $example->collection()->structure() || $example->collection()->dated()) {
+            throw new RuntimeException('The entry requires a different site, structure or dated-entry writer.');
+        }
+        $url = $delivery['url'] ?? null;
+        if (!is_string($url) || !filter_var($url,FILTER_VALIDATE_URL)) { throw new RuntimeException('A native destination URL is required.'); }
+        $slug = basename(rtrim(parse_url($url,PHP_URL_PATH) ?? '', '/'));
+        if ($slug === '' || Str::slug($slug) !== $slug) { throw new RuntimeException('Unsupported destination slug.'); }
+        $candidate = Entry::make()->collection($collection)->blueprint($blueprint)->locale($locale)->slug($slug)->published(false);
+        if (rtrim($candidate->absoluteUrl(),'/') !== rtrim($url,'/')) { throw new RuntimeException('The destination does not match this site and collection route.'); }
+
+        $data = $example->data()->all();
+        $fields = $example->blueprint()->fields()->all();
+        foreach (array_keys($plan['values'] + array_fill_keys($plan['omit_on_create'],true)) as $handle) {
+            if (!$fields->has($handle) || !in_array($fields->get($handle)->type(), ['text','textarea'],true)
+                || in_array($handle,['slug','id','blueprint','template','layout','origin','author','published'],true)) {
+                throw new RuntimeException('A mapped field changed or controls native entry identity.');
+            }
+        }
+        foreach ($plan['omit_on_create'] as $handle) { unset($data[$handle]); }
+        foreach ($plan['values'] as $handle=>$value) { $data[$handle] = $value; }
+        unset($data['updated_by'],$data['updated_at'],$data['author']);
+        if ($fields->has('author')) { $data['author'] = $actorId; }
+        $candidate->data($data);
+
+        if (!is_dir($directory) && !mkdir($directory,0700,true) && !is_dir($directory)) { throw new RuntimeException('Draft storage unavailable.'); }
+        $path = $directory.'/'.hash('sha256',json_encode([$locale,rtrim($url,'/')],JSON_THROW_ON_ERROR));
+        $lock = fopen($path.'.lock','c');
+        if (!$lock || !flock($lock,LOCK_EX)) { throw new RuntimeException('Could not lock the draft target.'); }
+        try {
+            $identity = [$delivery['site_id'],$delivery['url_id'],$delivery['id'],$delivery['content_item_version_id'],$delivery['source_sha256']];
+            if (is_file($path)) {
+                $record = json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR);
+                if ($record['identity'] !== $identity) { throw new RuntimeException('This URL already belongs to another delivery.'); }
+            } else {
+                if (Entry::findByUri($candidate->uri(),$locale)) { throw new RuntimeException('The destination URL is already in use.'); }
+                $record = ['id'=>(string)Str::uuid(),'identity'=>$identity];
+                self::store($path,$record);
+            }
+            $existing = Entry::find($record['id']);
+            if ($existing) {
+                if ($existing->published() || $existing->absoluteUrl() !== $candidate->absoluteUrl() || $existing->blueprint()->handle() !== $blueprint
+                    || $existing->collectionHandle() !== $collection || !$actor->can('edit',$existing)) {
+                    throw new RuntimeException('The retained draft requires review.');
+                }
+                if (empty($record['committed'])) { self::store($path,$record + ['committed'=>true]); }
+                return $existing->id();
+            }
+            if (!empty($record['committed'])) { throw new RuntimeException('The previously saved native draft was removed.'); }
+            if (Entry::findByUri($candidate->uri(),$locale)) { throw new RuntimeException('The destination URL is already in use.'); }
+            $candidate->blueprint()->fields()->addValues(['slug'=>$slug,'published'=>false]+$data)
+                ->validator()->withReplacements(['collection'=>$collection,'site'=>$locale])->validate();
+            $candidate->id($record['id']);
+            if (!$candidate->save()) { throw new RuntimeException('Statamic could not save this draft.'); }
+            self::store($path,$record + ['committed'=>true]);
+            return $candidate->id();
+        } finally { flock($lock,LOCK_UN); fclose($lock); }
+    }
+}

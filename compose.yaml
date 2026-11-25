@@ -4,6 +4,7 @@ services:
     ports:
       - "127.0.0.1:18752:80"
     environment:
+      APP_URL: http://localhost:18752
       WEB_DOCUMENT_ROOT: /app/public
       PHP_MEMORY_LIMIT: 1G
       STATAMIC_PRO_ENABLED: "true"
