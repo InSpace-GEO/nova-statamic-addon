@@ -38,7 +38,7 @@ Use `docker compose stop` and `docker compose start` for an existing installatio
 
 ## Delivery compatibility
 
-This development version supports layout mapping and a same-origin design preview. Example templates use a data-nova-field attribute to identify a field in the main page region. Ambiguous or absent markers use the field list. Automatic delivery execution, pinned mapping synchronization, multilingual writes, rich or repeated content, media imports and durable receipt recovery still need implementation and integration tests. The exception scenarios in [WordPress parity](docs/wordpress-parity.md) are acceptance criteria.
+This development version supports layout mapping and a same-origin design preview. Click a visible heading or text block to select its field when one native text value matches one block in the main content. Explicit `data-nova-field` markers take precedence. Use the field list for duplicate values, repeated blocks or text transformed by the template. Automatic delivery execution, multilingual writes, rich or repeated content, media imports and durable receipt recovery still need implementation and integration tests. The exception scenarios in [WordPress parity](docs/wordpress-parity.md) are acceptance criteria.
 
 The read-only command `php bin/inspect-deliveries.php` inspects the first page of discovery results using NOVA_SERVICE_URL, NOVA_SITE_ID and NOVA_SITE_TOKEN. It checks the site's identity, discovery identity, strong ETag and attempt header for each fetched snapshot. It outputs delivery identifiers and the cursor. Run `docker compose exec -T web sh /extension/tests/inspect-deliveries.sh` for the local fixture and rejected credential checks.
 

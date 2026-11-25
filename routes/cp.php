@@ -41,8 +41,14 @@ Route::post('nova/rules', function (Request $request) {
             return response()->json(\InSpace\NovaStatamic\Connection::syncLayout(storage_path('app/private/nova-connection'),
                 (string)config('app.key'), $scope, $projection));
         }
-        return response()->json(LayoutRules::handle(storage_path('app/private/nova-layouts'),
-            [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all(), $available));
+        $layout = LayoutRules::handle(storage_path('app/private/nova-layouts'),
+            [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all(), $available);
+        $samples = [];
+        foreach (array_keys($available) as $handle) {
+            $value = $entry->get($handle);
+            if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
+        }
+        return response()->json($layout + ['previewValues'=>$samples]);
     } catch (InvalidArgumentException|RuntimeException $error) {
         return response()->json(['error'=>$error->getMessage()],422);
     }
