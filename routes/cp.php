@@ -15,8 +15,18 @@ Route::get('nova', function () {
 Route::post('nova/connection', function (Request $request) {
     abort_unless(auth()->user()?->isSuper(), 403);
     try {
+        $input = $request->except(['posting_user_id','posting_user_email']);
+        if (($input['operation'] ?? null) === 'save' && $request->exists('posting_user_email')) {
+            $email = $request->input('posting_user_email');
+            if ($email !== null && !is_string($email)) { throw new InvalidArgumentException('Enter a posting user email address.'); }
+            $email = trim($email ?? '');
+            $actor = $email === '' ? null : \Statamic\Facades\User::findByEmail($email);
+            if ($email !== '' && !$actor) { throw new InvalidArgumentException('No Statamic user has that email address.'); }
+            $input['posting_user_id'] = $actor?->id() ?? '';
+            $input['posting_user_email'] = $actor?->email() ?? '';
+        }
         return response()->json(\InSpace\NovaStatamic\Connection::handle(storage_path('app/private/nova-connection'),
-            (string)config('app.key'), $request->all()));
+            (string)config('app.key'), $input));
     } catch (InvalidArgumentException|RuntimeException $e) {
         return response()->json(['error'=>$e->getMessage()], 422);
     }

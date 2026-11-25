@@ -16,7 +16,7 @@ function setupConnection(shell) {
     const data = new FormData(form);
     data.set('operation', operation);
     if (operation !== 'save') {
-      for (const name of ['base_url', 'site_id', 'token', 'webhook_secret']) data.delete(name);
+      for (const name of ['base_url', 'site_id', 'token', 'webhook_secret', 'posting_user_email']) data.delete(name);
     }
     form.querySelector('fieldset').disabled = true;
     refresh.disabled = true;
@@ -29,6 +29,7 @@ function setupConnection(shell) {
       if (operation !== 'refresh') {
         form.elements.base_url.value = result.base_url;
         form.elements.site_id.value = result.site_id;
+        form.elements.posting_user_email.value = result.posting_user_email || '';
         for (const [name, configured] of [['token',result.has_token], ['webhook_secret',result.has_secret]]) {
           form.elements[name].value = '';
           form.elements[name].placeholder = configured ? 'Configured · leave blank to keep' : 'Enter credential';

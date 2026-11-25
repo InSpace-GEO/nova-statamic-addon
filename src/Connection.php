@@ -27,11 +27,11 @@ final class Connection
         return $result['draft_id'];
     }
 
-    public static function deliverDraft(string $directory, string $key, string $origin, string $site, string $bytes, string $actor, string $attempt, string $etag): string
+    public static function deliverDraft(string $directory, string $key, string $origin, string $site, string $bytes, string $actor, string $attempt, string $etag, bool $scheduled = false): string
     {
         if (PHP_SAPI !== 'cli') { throw new RuntimeException('Draft delivery requires the CLI worker.'); }
         $result = self::transact($directory,$key,['operation'=>'deliverDraft','origin'=>$origin,'site'=>$site,
-            'bytes'=>$bytes,'actor'=>$actor,'attempt'=>$attempt,'etag'=>$etag]);
+            'bytes'=>$bytes,'actor'=>$actor,'attempt'=>$attempt,'etag'=>$etag,'scheduled'=>$scheduled]);
         return $result['draft_id'];
     }
 
@@ -69,6 +69,9 @@ final class Connection
                 if ($input['origin'] !== $state['base_url'] || $input['site'] !== $state['site_id'] || !$state['token']) {
                     throw new RuntimeException('The owning site connection has changed.');
                 }
+                if (($input['scheduled'] ?? false) && ($state['posting_user_id'] ?? '') !== $input['actor']) {
+                    throw new RuntimeException('The scheduled posting user has changed.');
+                }
                 if ($op === 'deliverDraft') {
                     $snapshot = json_decode($input['bytes'],true,64,JSON_THROW_ON_ERROR);
                     $plan = DeliveryPlan::resolve($directory,$state['base_url'],$state['site_id'],$snapshot);
@@ -82,7 +85,7 @@ final class Connection
                 return TemplateSync::run($directory, $state, $input['scope'], $input['projection']);
             }
             if ($op === 'cliCredentials' && PHP_SAPI === 'cli') {
-                return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'token'=>$state['token']];
+                return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'token'=>$state['token'],'posting_user_id'=>$state['posting_user_id'] ?? ''];
             }
             if ($op === 'cliLog' && PHP_SAPI === 'cli') {
                 if ($state['site_id'] !== $input['site_id'] || $state['base_url'] !== $input['base_url']) { return []; }
@@ -107,6 +110,11 @@ final class Connection
                 }
                 if ($state['token'] === '') { throw new InvalidArgumentException('Enter the website access token.'); }
                 if ($changed) { unset($state['history_cursor'], $state['more_history']); $state['events'] = []; $state['log'] = []; }
+                if ($changed) { unset($state['posting_user_id'],$state['posting_user_email']); }
+                if (array_key_exists('posting_user_id',$input)) {
+                    $state['posting_user_id'] = (string)$input['posting_user_id'];
+                    $state['posting_user_email'] = (string)($input['posting_user_email'] ?? '');
+                }
                 $state['base_url'] = $url;
                 $state['site_id'] = $site;
             } elseif ($op === 'refresh') {
@@ -151,6 +159,7 @@ final class Connection
                 } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
             }
             return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'has_token'=>$state['token'] !== '',
+                'posting_user_email'=>$state['posting_user_email'] ?? '',
                 'more_history'=>$state['more_history'] ?? false, 'has_secret'=>$state['webhook_secret'] !== '', 'log'=>array_reverse($state['log'] ?? []), 'events'=>array_values($state['events'])];
         } finally {
             flock($lock, LOCK_UN);

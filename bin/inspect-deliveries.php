@@ -49,12 +49,13 @@ function uuid(mixed $value): bool
 }
 
 try {
+    $scheduled = in_array('--scheduled-drafts',$argv,true);
     $base = rtrim((string)getenv('NOVA_SERVICE_URL'), '/');
     $site = getenv('NOVA_SITE_ID');
     $token = getenv('NOVA_SITE_TOKEN');
     $record = null;
-    if (!$base && !$site && !$token) {
-        $root = realpath((string)(getenv('NOVA_CMS_ROOT') ?: getcwd()));
+    if ($scheduled || (!$base && !$site && !$token)) {
+        $root = realpath($scheduled ? getcwd() : (string)(getenv('NOVA_CMS_ROOT') ?: getcwd()));
         if (!$root || !is_file($root.'/bootstrap/app.php')) {
             throw new RuntimeException('Run from the CMS root to use the saved NOVA connection.');
         }
@@ -63,7 +64,9 @@ try {
         $app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
         $directory = storage_path('app/private/nova-connection');
         $key = (string)config('app.key');
+        if ($scheduled && !is_file($directory.'/connection.bin')) { exit(0); }
         $credentials = \InSpace\NovaStatamic\Connection::inspection($directory, $key, ['operation'=>'cliCredentials']);
+        if ($scheduled && $credentials['posting_user_id'] === '') { exit(0); }
         ['base_url'=>$base,'site_id'=>$site,'token'=>$token] = $credentials;
         $record = static function (string $message, string $id = '') use ($directory, $key, $base, $site): void {
             \InSpace\NovaStatamic\Connection::inspection($directory, $key, ['operation'=>'cliLog', 'site_id'=>$site,
@@ -77,10 +80,10 @@ try {
         || !uuid($site) || !$token || preg_match('/[\r\n\x00]/', $token)) {
         throw new RuntimeException('Configure NOVA_SERVICE_URL, NOVA_SITE_ID and NOVA_SITE_TOKEN.');
     }
-    $worker = in_array('--work-drafts',$argv,true);
+    $worker = $scheduled || in_array('--work-drafts',$argv,true);
     $report = in_array('--deliver-draft',$argv,true);
     $draftId = ($report || in_array('--create-draft',$argv,true)) ? getenv('NOVA_CREATE_DRAFT_DELIVERY') : null;
-    $actorId = getenv('NOVA_POSTING_USER_ID') ?: '';
+    $actorId = $scheduled ? $credentials['posting_user_id'] : (getenv('NOVA_POSTING_USER_ID') ?: '');
     if ($worker && (!$actorId || !isset($directory) || $draftId !== null || in_array('--plan',$argv,true))) {
         throw new RuntimeException('The draft worker requires the saved site connection, one posting user and no other mode.');
     }
@@ -102,7 +105,7 @@ try {
     };
     $directory ??= null;
     $key ??= null;
-    $processItem = static function (array $item) use ($report,$worker,$draftId,$actorId,$path,$token,$site,$base,$record,$planning,$directory,$key): array {
+    $processItem = static function (array $item) use ($scheduled,$report,$worker,$draftId,$actorId,$path,$token,$site,$base,$record,$planning,$directory,$key): array {
         $id = $item['id'];
         [$bytes, $headers] = readService("$path/$id", $token);
         if (($headers['etag'] ?? []) !== ['"' . hash('sha256', $bytes) . '"'] ||
@@ -122,7 +125,7 @@ try {
         $result = ['delivery_id' => $id, 'version_id' => $snapshot['content_item_version_id']];
         if ($worker || $id === $draftId) {
             $result['draft_id'] = ($worker || $report)
-                ? \InSpace\NovaStatamic\Connection::deliverDraft($directory,$key,$base,$site,$bytes,$actorId,$headers['x-nova-attempt-id'][0],$headers['etag'][0])
+                ? \InSpace\NovaStatamic\Connection::deliverDraft($directory,$key,$base,$site,$bytes,$actorId,$headers['x-nova-attempt-id'][0],$headers['etag'][0],$scheduled)
                 : \InSpace\NovaStatamic\Connection::createDraft($directory,$key,$base,$site,$snapshot,$actorId);
             if ($worker || $report) { $record('Draft delivery confirmed',$id); }
         }
