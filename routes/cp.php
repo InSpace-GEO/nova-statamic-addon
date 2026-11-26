@@ -4,7 +4,6 @@ use Illuminate\Support\Facades\Route;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
 use Illuminate\Http\Request;
-use InSpace\NovaStatamic\LayoutRules;
 use InSpace\NovaStatamic\NativeField;
 
 Route::get('nova', function () {
@@ -74,18 +73,18 @@ Route::post('nova/rules', function (Request $request) {
             $data['field'] = array_key_first($available);
         }
         if (!isset($available[$data['field']])) { throw new InvalidArgumentException('Choose an entry with a supported destination field.'); }
+        $directory = storage_path('app/private/nova-connection');
+        $key = (string)config('app.key');
+        $scope = [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()];
         if ($request->input('operation') === 'sync') {
             abort_unless(auth()->user()?->isSuper(), 403);
-            $scope = [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()];
-            $projection = LayoutRules::handle(storage_path('app/private/nova-layouts'), $scope, $data['field'],
-                ['operation'=>'project','name'=>$entry->title,'contentType'=>$request->input('contentType')], $available, $valueTypes, true);
+            $projection = \InSpace\NovaStatamic\Connection::layout($directory,$key,$scope,$data['field'],
+                ['operation'=>'project','name'=>$entry->title]+$request->all(),$available,$valueTypes);
             if ((string)$projection['revision'] !== $request->input('revision')) { throw new RuntimeException('Reload the newer saved layout.'); }
             $projection['example'] = \InSpace\NovaStatamic\DraftWriter::captureExample($entry);
-            return response()->json(\InSpace\NovaStatamic\Connection::syncLayout(storage_path('app/private/nova-connection'),
-                (string)config('app.key'), $scope, $projection));
+            return response()->json(\InSpace\NovaStatamic\Connection::syncLayout($directory,$key,$scope,$projection));
         }
-        $layout = LayoutRules::handle(storage_path('app/private/nova-layouts'),
-            [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all(), $available, $valueTypes, true);
+        $layout = \InSpace\NovaStatamic\Connection::layout($directory,$key,$scope,$data['field'],$request->all(),$available,$valueTypes);
         $samples = [];
         foreach ($editable->keys() as $handle) {
             $value = $entry->get($handle);
