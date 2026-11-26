@@ -817,6 +817,23 @@ function setup(form) {
     }
     const blocks = 'h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,summary,th,td';
     const inline = 'strong,em,b,i,code,a,span,sub,sup,s,u,mark';
+    // A Bard paragraph may render as bare text on either side of an inline element.
+    // Give those text nodes click targets inside the preview while leaving the entry untouched.
+    if ([...selectable].some(handle => handle.includes(':bard_') && handle.includes(':run:'))) {
+      for (const node of region.querySelectorAll(blocks + ',' + inline)) {
+        if (!node.childElementCount || node.closest('nav,footer,[hidden],[aria-hidden="true"]')) continue;
+        for (const child of [...node.childNodes]) {
+          if (child.nodeType !== 3) continue;
+          const handle = owners.get(normalize(child.textContent));
+          if (!handle?.includes(':bard_') || !handle.includes(':run:') || marked.has(handle)) continue;
+          const marker = node.closest('[data-nova-field]');
+          if (marker && marker.dataset.novaField !== handle.split(':')[0]) continue;
+          const span = node.ownerDocument.createElement('span');
+          child.replaceWith(span);
+          span.append(child);
+        }
+      }
+    }
     for (const node of region.querySelectorAll(blocks + ',' + inline)) {
       if (node.closest('nav,footer,[hidden],[aria-hidden="true"]') ||
           node.querySelector('[data-nova-field],p,li,blockquote') || (node.checkVisibility ? !node.checkVisibility({visibilityProperty:true}) : !node.getClientRects().length)) continue;
