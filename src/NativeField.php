@@ -7,9 +7,36 @@ final class NativeField
 {
     public static function layoutType(Field $field): ?string
     {
+        if ($field->type() === 'assets') {
+            if (in_array($field->handle(),['slug','id','blueprint','template','layout','origin','author','published','redirect'],true)) { return null; }
+            $container = $field->get('container');
+            if ($field->get('max_files') === 1 && is_string($container) && $container !== ''
+                && !$field->get('restrict') && !$field->get('query_scopes') && !$field->get('dynamic')) {
+                return 'asset_url:'.$container;
+            }
+            return 'assets';
+        }
         if ($field->type() !== 'terms') { return self::valueType($field); }
         if (in_array($field->handle(),['slug','id','blueprint','template','layout','origin','author','published','redirect'],true)) { return null; }
         return $field->get('taxonomies') && !$field->get('query_scopes') ? 'fixed_terms' : 'terms';
+    }
+
+    public static function assetPath(Field $field,string $containerHandle,string $url,$user): string
+    {
+        if (self::layoutType($field) !== 'asset_url:'.$containerHandle || !self::validUrl($url)) {
+            throw new \RuntimeException('The synchronized single-image field or its container changed.');
+        }
+        $container = \Statamic\Facades\AssetContainer::findByHandle($containerHandle);
+        $base = $container ? rtrim((string)$container->absoluteUrl(),'/').'/' : null;
+        $path = $base && str_starts_with($url,$base) ? rawurldecode(substr($url,strlen($base))) : '';
+        if ($path === '' || preg_match('~[\x00-\x1f\x7f\\\\?#%]|(?:^|/)(?:\.{1,2}|)(?:/|$)~',$path)) {
+            throw new \RuntimeException('Choose an existing image URL from the configured Statamic container.');
+        }
+        $asset = $container->asset($path);
+        if (!$asset || !$asset->isImage() || !$user->can('view',$asset) || $asset->absoluteUrl() !== $url) {
+            throw new \RuntimeException('The image is missing or unavailable to the posting user.');
+        }
+        return $asset->path();
     }
 
     public static function termOptions(Field $field,string $site,$user,?array $ids = null): array

@@ -60,7 +60,7 @@ Route::post('nova/rules', function (Request $request) {
     $editable = $entry->blueprint()->fields()->all()->filter(fn ($f) => NativeField::layoutType($f));
     $valueTypes = $editable->mapWithKeys(fn ($f) => [$f->handle()=>NativeField::layoutType($f)])->all();
     $available = $editable
-        ->mapWithKeys(fn ($f) => [$f->handle() => !collect((array)$f->get('validate', []))
+        ->mapWithKeys(fn ($f) => [$f->handle() => !($f->type() === 'assets' && (int)$f->get('min_files')) && !collect((array)$f->get('validate', []))
             ->flatMap(fn ($rule) => explode('|', (string)$rule))->contains(fn ($rule) => str_starts_with($rule, 'required'))])->all();
     try {
         $blocks = $labels = [];
@@ -132,6 +132,16 @@ Route::post('nova/rules', function (Request $request) {
         $samples = [];
         foreach ($editable->keys() as $handle) {
             $value = $entry->get($handle);
+            if ($editable->get($handle)->type() === 'assets') {
+                $assets = $entry->augmentedValue($handle)->value();
+                if ($assets instanceof \Statamic\Contracts\Query\Builder) { $assets = $assets->get(); }
+                foreach (is_iterable($assets) ? $assets : [$assets] as $asset) {
+                    if ($asset instanceof \Statamic\Contracts\Assets\Asset && $asset->isImage() && auth()->user()->can('view',$asset)) {
+                        $samples[$handle][] = ['image'=>$asset->url()];
+                    }
+                }
+                continue;
+            }
             if (in_array($valueTypes[$handle],['terms','fixed_terms'],true)) {
                 if ($valueTypes[$handle] === 'fixed_terms') {
                     $termOptions[$handle] = NativeField::termOptions($editable->get($handle),$entry->locale(),auth()->user());

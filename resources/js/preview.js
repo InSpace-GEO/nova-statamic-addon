@@ -695,9 +695,17 @@ function setup(form) {
   form.addEventListener('submit', event => event.preventDefault());
 
   let values = {};
+  let inventoryReady = false;
+  let pendingTarget = null;
   form.addEventListener('nova-preview-values', event => {
     values = event.detail || {};
+    inventoryReady = true;
     selectTarget();
+    const target = pendingTarget;
+    pendingTarget = null;
+    if (target) queueMicrotask(() => {
+      if (!loading && target.ownerDocument === frame.contentDocument && target.isConnected) target.click();
+    });
   });
 
   // Prefer explicit theme markers. Otherwise match one native value to one visible text block.
@@ -735,6 +743,13 @@ function setup(form) {
       if (handle.includes(':md_image:')) continue;
       if (Array.isArray(value)) {
         if (marked.has(handle) || !value.length) continue;
+        if (value.every(asset => asset.image)) {
+          const images = [...region.querySelectorAll('img[src]')].filter(node =>
+            !node.closest('nav,footer,[hidden],[aria-hidden="true"]') && node.getClientRects().length);
+          const matches = value.map(asset => images.filter(node => node.src === new URL(asset.image,region.ownerDocument.baseURI).href));
+          if (matches.every(nodes=>nodes.length === 1)) byHandle.set(handle,matches.map(nodes=>nodes[0]));
+          continue;
+        }
         const links = [...region.querySelectorAll('a[href]')].filter(node =>
           !node.closest('nav,[hidden],[aria-hidden="true"]') && node.getClientRects().length);
         const matches = value.map(term => links.filter(node =>
@@ -798,7 +813,7 @@ function setup(form) {
     }
     // Multiple occurrences are trustworthy only when the template identifies the field.
     for (const [handle,nodes] of byHandle) {
-      if (nodes.length > 1 && !marked.has(handle)) byHandle.delete(handle);
+      if (nodes.length > 1 && !marked.has(handle) && !values[handle]?.[0]?.image) byHandle.delete(handle);
     }
     return byHandle;
   }
@@ -841,6 +856,11 @@ function setup(form) {
       region.dataset.novaBound = 'true';
       region.addEventListener('click', event => {
         event.preventDefault();
+        if (!inventoryReady && form.closest('[data-nova-wizard]').dataset.step === '3') {
+          pendingTarget = event.target;
+          status.textContent = 'Loading fields for this entry…';
+          return;
+        }
         const marker = event.target.closest('[data-nova-field]');
         const candidates = [...targets(region)].filter(([handle,nodes]) =>
           nodes.some(node => marker && !handle.includes(':') ? node === marker : node.contains(event.target)));
@@ -894,7 +914,7 @@ function setup(form) {
     frame.src = url;
   }
 
-  entry.addEventListener('change', () => { values = {}; }, true);
+  entry.addEventListener('change', () => { values = {}; inventoryReady = false; pendingTarget = null; }, true);
   entry.addEventListener('change', load);
   field.addEventListener('change', selectTarget);
   frame.addEventListener('load', () => {

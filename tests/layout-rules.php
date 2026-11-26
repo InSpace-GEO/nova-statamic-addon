@@ -20,6 +20,13 @@ try {
     $imageDestination = $imageTemplate['definition']['fields'][0];
     check($imageDestination['value_type'] === 'url' && $imageDestination['purpose'] === 'Image URL' &&
         $imageTemplate['mapping']['source_hints'] === [['field_id'=>$imageDestination['id'],'source_fields'=>['image_url']]], 'Image URL must use the primary image source.');
+    $assetTypes = ['hoofdfoto'=>'asset_url:photos','bijlagen'=>'assets'];
+    $availableAssets = array_fill_keys(array_keys($assetTypes),true);
+    $assetRule = LayoutRules::handle($dir,['assets','example'],'hoofdfoto',['purpose'=>'image_url']+$save,$availableAssets,$assetTypes);
+    check(!isset($assetRule['purposes']['bijlagen']['image_url']), 'Galleries must preserve native ordering.');
+    $native = LayoutRules::handle($dir,['assets','example'],'hoofdfoto',['operation'=>'project','name'=>'Galerij','contentType'=>'service'],$availableAssets,$assetTypes);
+    check($native['asset_containers'] === ['hoofdfoto'=>'photos'] && $native['template']['definition']['fields'][0]['value_type'] === 'url'
+        && $native['template']['mapping']['source_hints'][0]['source_fields'] === ['image_url'], 'Native asset container or source hint missing.');
     $initial = LayoutRules::handle($dir, $scope, 'heading', $save);
     check($initial['revision'] === 1, 'First save must create revision one.');
     check(LayoutRules::handle($dir, $scope, 'heading', $read) === $initial, 'Reload must preserve the saved rule.');

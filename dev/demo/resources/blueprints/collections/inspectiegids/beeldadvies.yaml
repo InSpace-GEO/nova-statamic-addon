@@ -1,0 +1,11 @@
+title: Beeldadvies
+tabs:
+  main:
+    sections:
+      - fields:
+          - handle: title
+            field: { type: text, display: Titel }
+          - handle: hoofdfoto
+            field: { type: assets, container: assets, max_files: 1, display: Hoofdbeeld }
+          - handle: bijlagen
+            field: { type: assets, container: assets, display: Bijlagen }

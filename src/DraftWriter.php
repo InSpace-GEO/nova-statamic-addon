@@ -31,6 +31,22 @@ final class DraftWriter
         } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
     }
 
+    private static function validateEntry($entry,string $slug,bool $publish): void
+    {
+        $data = ['slug'=>$slug,'published'=>$publish] + ($entry->hasDate() ? ['date'=>$entry->date()] : []) + $entry->data()->all();
+        $fields = $entry->blueprint()->fields();
+        foreach ($fields->all() as $field) {
+            $handle = $field->handle();
+            if ($field->type() !== 'assets' || !isset($data[$handle])) { continue; }
+            // Assets validators expect control-panel IDs, while entries store container-relative paths.
+            $paths = (array)$data[$handle];
+            $ids = $field->fieldtype()->preProcess($data[$handle]);
+            if (count($ids) !== count($paths)) { throw new RuntimeException('An entry asset is unavailable. Review the selected files.'); }
+            $data[$handle] = $ids;
+        }
+        $fields->addValues($data)->validator()->withReplacements(['collection'=>$entry->collectionHandle(),'site'=>$entry->locale()])->validate();
+    }
+
     /** Save a verified snapshot to its owned native entry. */
     public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false, ?bool &$updated = null, bool $allowLiveUpdates = false, ?array &$expectedValues = null): string
     {
@@ -95,6 +111,13 @@ final class DraftWriter
                 continue;
             }
             $writing = array_key_exists($handle,$plan['values']);
+            if ($writing && isset($plan['asset_containers'][$handle])) {
+                if (!$field) { throw new RuntimeException('The synchronized asset field is missing.'); }
+                $plan['values'][$handle] = NativeField::assetPath($field,$plan['asset_containers'][$handle],$plan['values'][$handle],$actor);
+                $expectedValues[$handle] = $plan['values'][$handle];
+                continue;
+            }
+            if (!$writing && $field?->type() === 'assets' && !$field->isRequired() && !(int)$field->get('min_files')) { continue; }
             if (!$writing && $field?->type() === 'terms' && !$field->isRequired()) { continue; }
             $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
             if (!$type
@@ -174,8 +197,7 @@ final class DraftWriter
                     }
                     foreach ($changes as $handle=>$value) { $existing->set($handle,$value); }
                     $existing->published($publish);
-                    $existing->blueprint()->fields()->addValues(['slug'=>$slug,'published'=>$publish]+($dated ? ['date'=>$existing->date()] : [])+$existing->data()->all())
-                        ->validator()->withReplacements(['collection'=>$collection,'site'=>$locale])->validate();
+                    self::validateEntry($existing,$slug,$publish);
                     if (!isset($record['pending'])) {
                         $record['pending'] = $identity;
                         $record['before'] = $before;
@@ -233,8 +255,7 @@ final class DraftWriter
                 $record['fixed_values'][$handle] = $data[$handle];
             }
             if ($dated && $publish && $candidate->private()) { throw new RuntimeException('The entry date makes this publication private.'); }
-            $candidate->blueprint()->fields()->addValues(['slug'=>$slug,'published'=>$publish]+($dated ? ['date'=>$candidate->date()] : [])+$data)
-                ->validator()->withReplacements(['collection'=>$collection,'site'=>$locale])->validate();
+            self::validateEntry($candidate,$slug,$publish);
             $candidate->id($record['id']);
             if (!empty($record['fixed_values'])) { self::store($path,$record); }
             if (!$candidate->save()) { throw new RuntimeException('Statamic could not save this draft.'); }

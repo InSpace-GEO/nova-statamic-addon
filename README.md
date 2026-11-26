@@ -20,6 +20,9 @@ For a single unpublished entry in a flat collection, run the inspector with `--c
 
 ## Guided layout editor
 
+Select a single-image Assets field and choose **Image URL (existing container image)** to match a delivery to a file in its configured Statamic container. The delivered URL must be the file’s public URL, and the posting user needs permission to view it. Multi-file fields can keep their example selections or omit them on creation. Try **Inspectiegids · Beeldadvies → Afvoer in beeld** in the local control panel.
+
+
 For Replicator fields, step 3 lists the text, textarea and link fields in each enabled set. The label includes the set name and occurrence, so two steps with the same blueprint can have different mappings. An optional child field can be omitted independently. Try **Inspectiegids · Stappenplan → Cameraonderzoek in twee stappen** on the local site.
 
 Later deliveries follow the block's native ID when an editor reorders or inserts steps. Other blocks and fields keep their current values. If a mapped block has been deleted, disabled, given another set type or assigned a duplicate ID, the delivery stops for review.

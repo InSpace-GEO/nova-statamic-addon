@@ -174,6 +174,27 @@ try {
             checked($e->getMessage() === sprintf('Invalid value for "%s" in template revision %d. Expected url.',$revision === 2 ? $stepLink : $labels[$stepLink],$revision));
         }
     }
+    file_put_contents($file,json_encode(['settings'=>['revision'=>1,'defaults'=>[],'routes'=>[]],'template'=>null]));
+    $assetRoot = "$dir/asset-site";
+    Connection::handle($assetRoot,$key,$credentials);
+    $assetTypes = ['hoofdfoto'=>'asset_url:gallery_one'];
+    $assetScope = ['nl','inspectiegids','beeldadvies','image-example'];
+    $assetRequest = ['operation'=>'save','revision'=>'0','contentType'=>'service','purpose'=>'image_url'];
+    LayoutRules::handle("$dir/layouts",$assetScope,'hoofdfoto',$assetRequest,['hoofdfoto'=>true],$assetTypes);
+    foreach (['gallery_one','gallery_two'] as $container) {
+        $assetLayout = LayoutRules::handle("$dir/layouts",$assetScope,'hoofdfoto',['operation'=>'project','name'=>'Fotoadvies']+$assetRequest,
+            ['hoofdfoto'=>true],['hoofdfoto'=>'asset_url:'.$container]);
+        $registration = Connection::syncLayout($assetRoot,$key,$assetScope,$assetLayout);
+        checked(!str_contains(file_get_contents($file),$container));
+    }
+    $assetId = array_key_first($assetLayout['targets']);
+    foreach ([1=>'gallery_one',2=>'gallery_two'] as $revision=>$container) {
+        $assetDelivery = ['site_id'=>$credentials['site_id'],'content'=>[$assetId=>'https://example.test/images/pipe.jpg'],
+            'configuration'=>['id'=>$registration['template_id'],'revision'=>$revision,'page_type'=>'service','name'=>'Fotoadvies',
+                'groups'=>[],'fields'=>$assetLayout['template']['definition']['fields']]];
+        $resolved = DeliveryPlan::resolve($assetRoot,$credentials['base_url'],$credentials['site_id'],$assetDelivery);
+        checked($resolved['asset_containers'] === ['hoofdfoto'=>$container] && $resolved['url_fields'] === ['hoofdfoto']);
+    }
     $defaults = ['service'=>$other];
     $existing = ['page_type'=>'service','path_prefix'=>'/another/','template_id'=>$other];
     $seed = ['settings'=>['revision'=>7,'defaults'=>$defaults,'routes'=>[$existing]],'template'=>null];

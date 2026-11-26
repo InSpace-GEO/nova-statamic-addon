@@ -35,6 +35,34 @@ try {
         }
     } finally { \Statamic\Facades\Site::setSites($sites); }
     $id = DraftWriter::create($dir,$delivery,$plan,$actor->id());
+    $gallery = Entry::find('db1edce9-e03b-4aeb-bc05-0836d1187269');
+    $assetPath = $gallery->get('hoofdfoto');
+    $asset = \Statamic\Facades\AssetContainer::findByHandle('assets')->asset($assetPath);
+    $galleryData = DraftWriter::captureExample($gallery);
+    unset($galleryData['hoofdfoto']);
+    $galleryData['bijlagen'] = [$assetPath];
+    $photoPlan = ['scope'=>[$gallery->locale(),'inspectiegids','beeldadvies',$gallery->id()],'example'=>$galleryData,
+        'values'=>['hoofdfoto'=>$asset->absoluteUrl()],'asset_containers'=>['hoofdfoto'=>'assets'],'url_fields'=>['hoofdfoto'],'omit_on_create'=>['bijlagen']];
+    $photoDelivery = ['url'=>'http://localhost:18752/inspectiegids/'.$slug.'-photo','publication_status'=>'publish']+$delivery;
+    foreach (['https://foreign.example.test/assets/'.$assetPath,$asset->absoluteUrl().'.missing'] as $invalid) {
+        try {
+            DraftWriter::create($dir,$photoDelivery,['values'=>['hoofdfoto'=>$invalid]]+$photoPlan,$actor->id(),true);
+            throw new LogicException('Accepted a foreign or missing image.');
+        } catch (RuntimeException $e) {
+            if (!str_contains($e->getMessage(),'image') || Entry::findByUri('/inspectiegids/'.$slug.'-photo',$gallery->locale())) { throw $e; }
+        }
+    }
+    $photo = Entry::find(DraftWriter::create($dir,$photoDelivery,$photoPlan,$actor->id(),true));
+    if (!$photo->published() || $photo->get('hoofdfoto') !== $assetPath || $photo->data()->has('bijlagen')) {
+        throw new RuntimeException('Native image selection or omission failed.');
+    }
+    $body = file_get_contents('http://127.0.0.1'.$photo->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n"]]));
+    if (!str_contains($body,'src="'.$asset->url().'"')) { throw new RuntimeException('Published image was not rendered.'); }
+    $photo->set('bijlagen',[$assetPath])->save();
+    $nextPhoto = ['id'=>'00000000-0000-4000-8000-000000000009','version_number'=>2,'content_item_version_id'=>'102','source_sha256'=>str_repeat('a',64)]+$photoDelivery;
+    DraftWriter::create($dir,$nextPhoto,$photoPlan,$actor->id(),true,$updated,true);
+    if (Entry::find($photo->id())->get('bijlagen') !== [$assetPath]) { throw new RuntimeException('Delivery cleared editorial assets.'); }
+    echo "Published the existing container image, rejected missing and foreign files, and preserved a later gallery edit.\n";
     $draft = Entry::find($id);
     if (!$draft || $draft->published() || $draft->get('body_heading') !== 'Lokale inspectie' || $draft->get('body') !== '0'
         || $draft->get('onderwerpen') !== $example->get('onderwerpen') || $draft->get('afspraak_link') !== 'https://example.org/inspectie?ref=nova'
@@ -123,6 +151,7 @@ try {
     echo "Interrupted update recovery preserved a conflicting edit and recognized an already-applied write.\n";
     echo "Native draft creation, mapped fields, omissions, sibling preservation, URL ownership, guest visibility and replay passed\n";
 } finally {
+    if (isset($photo) && $photo->slug() === $slug.'-photo') { $photo->delete(); }
     if (isset($news) && $news && $news->collectionHandle() === 'nieuws' && $news->slug() === $slug) { $news->delete(); }
     if (isset($fixed) && $fixed && !$fixed->published() && $fixed->slug() === $slug.'-fixed') { $fixed->delete(); }
     if (isset($source) && $source->id() && Entry::find($source->id()) && $source->slug() === $slug.'-example') { $source->delete(); }

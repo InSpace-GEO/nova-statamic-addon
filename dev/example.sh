@@ -11,5 +11,5 @@ cp /extension/dev/nova-service-layout.antlers.html resources/views/nova-service-
 cp -Rn /extension/dev/demo/public/. public/
 cp -Rn /extension/dev/demo/content/. content/
 cp -Rn /extension/dev/demo/resources/. resources/
-chown -R application:application content resources/blueprints
+chown -R application:application content resources/blueprints public/assets/nova-fixtures
 su -s /bin/sh application -c 'php please stache:clear && php please stache:warm'

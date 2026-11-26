@@ -57,7 +57,7 @@ final class DeliveryPlan
             throw new RuntimeException(sprintf('The delivery configuration is missing field "%s" from template revision %d.',$fields[$missing]['label'],$config['revision']));
         }
         $plan = ['scope'=>$authority['scope'],'origin'=>$origin,'values'=>$values,'omit_on_create'=>$authority['omissions']]
-            + ($urlFields ? ['url_fields'=>$urlFields] : []) + array_intersect_key($authority,['example'=>true,'fixed_terms'=>true]);
+            + ($urlFields ? ['url_fields'=>$urlFields] : []) + array_intersect_key($authority,['example'=>true,'fixed_terms'=>true,'asset_containers'=>true]);
         require_once __DIR__.'/MarkdownBlocks.php';
         require_once __DIR__.'/ReplicatorFields.php';
         require_once __DIR__.'/BardFields.php';
