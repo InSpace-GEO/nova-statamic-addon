@@ -11,12 +11,16 @@ function setupConnection(shell) {
   let loaded = false;
   let busy = false;
 
-  async function request(operation) {
+  async function request(operation,deliveryId,owner) {
     if (busy) return;
     busy = true;
     const refreshingLog = operation === 'read' && loaded;
     const data = new FormData(form);
     data.set('operation', operation);
+    if (operation === 'retryDelivery') {
+      data.set('delivery_id',deliveryId);
+      data.set('layoutOwner',owner);
+    }
     if (operation !== 'save') {
       for (const name of ['base_url', 'site_id', 'token', 'webhook_secret', 'posting_user_email','publication_mode']) data.delete(name);
     }
@@ -49,6 +53,23 @@ function setupConnection(shell) {
         for (const value of [event.created_at,event.id,event.version]) row.insertCell().textContent = value;
       }
       const log = panel.querySelector('[data-delivery-log]');
+      const failed = panel.querySelector('[data-failed-deliveries]');
+      const failedRows = failed.querySelector('tbody');
+      failedRows.replaceChildren();
+      for (const job of result.failed_deliveries || []) {
+        const row = failedRows.insertRow();
+        row.insertCell().textContent = job.id;
+        row.insertCell().textContent = job.error;
+        const date = new Date(job.due*1000);
+        row.insertCell().textContent = !job.due ? 'Queued' : Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Waiting for posting-service';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.textContent = 'Retry delivery';
+        retry.disabled = !job.retry_allowed || Boolean(result.discovery_auth_status) || !result.can_retry_deliveries;
+        retry.addEventListener('click',() => request('retryDelivery',job.id,result.layoutOwner));
+        row.insertCell().append(retry);
+      }
+      failed.hidden = !failedRows.rows.length;
       log.replaceChildren();
       for (const entry of result.log || []) {
         const row = log.insertRow();
@@ -59,6 +80,8 @@ function setupConnection(shell) {
       status.textContent = operation === 'save' ? 'Connection saved.' : operation === 'refresh' ? 'Delivery history refreshed.' : '';
       if (result.discovery_auth_status) {
         status.textContent = 'Delivery discovery paused (HTTP ' + result.discovery_auth_status + '). Check the website token and its delivery-read access, then save the connection to retry.';
+      } else if (operation === 'retryDelivery') {
+        status.textContent = 'Retry queued. Refresh the delivery log to see the result.';
       } else if (result.resume_discovery) {
         status.textContent = 'Connection saved. Retrying delivery discovery.';
       } else if (refreshingLog) {
