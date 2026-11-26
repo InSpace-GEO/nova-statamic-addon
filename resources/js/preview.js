@@ -696,6 +696,20 @@ function setup(form) {
     const owners = new Map();
     const urls = new Map();
     const linkFields = new Set([...field.options].filter(option => option.dataset.valueType === 'url').map(option => option.value));
+    // Match both halves of a native Markdown link. A label or URL alone can be shared by several buttons.
+    const markdownLinks = new Map();
+    const linkKey = (label, href) => JSON.stringify([normalize(label), href]);
+    for (const handle of linkFields) {
+      if (!handle.includes(':md_link:') || !handle.endsWith(':url')) continue;
+      const label = handle.slice(0, -4);
+      if (!selectable.has(label) || typeof values[label] !== 'string' || !values[handle]) continue;
+      let href;
+      try { href = new URL(values[handle], region.ownerDocument.baseURI).href; }
+      catch { continue; }
+      const key = linkKey(values[label], href);
+      if (!markdownLinks.has(key)) markdownLinks.set(key, []);
+      markdownLinks.get(key).push(label);
+    }
     for (const [handle, value] of Object.entries(values)) {
       if (Array.isArray(value)) {
         if (marked.has(handle) || !value.length) continue;
@@ -728,10 +742,9 @@ function setup(form) {
       if (node.closest('nav,footer,[hidden],[aria-hidden="true"]') ||
           node.querySelector('[data-nova-field],p,li,blockquote') || (node.checkVisibility ? !node.checkVisibility({visibilityProperty:true}) : !node.getClientRects().length)) continue;
       const handle = owners.get(normalize(node.textContent));
-      if (!handle || marked.has(handle)) continue;
+      if (!handle || marked.has(handle) || handle.includes(':md_link:')) continue;
       const inlineRun = handle.includes(':run:');
-      const markdownLink = handle.includes(':md_link:') && node.localName === 'a';
-      if (node.matches(inline) && !markdownLink && (!inlineRun || [...node.children].some(child => normalize(child.textContent) === normalize(node.textContent)))) continue;
+      if (node.matches(inline) && (!inlineRun || [...node.children].some(child => normalize(child.textContent) === normalize(node.textContent)))) continue;
       const tag = inlineRun ? node.closest(blocks)?.localName : node.localName;
       if (handle.includes(':') && !handle.includes(':set:') && handle.split(':')[2] !== tag) continue;
       const container = node.closest('[data-nova-field]');
@@ -740,10 +753,20 @@ function setup(form) {
       byHandle.get(handle).push(node);
     }
     for (const node of region.querySelectorAll('a[href]')) {
-      const handle = urls.get(node.href);
-      if (!handle || marked.has(handle) || node.closest('nav,footer,[hidden],[aria-hidden="true"]')
-          || !node.getClientRects().length) continue;
+      if (node.closest('nav,footer,[hidden],[aria-hidden="true"]') ||
+          (node.checkVisibility ? !node.checkVisibility({visibilityProperty:true}) : !node.getClientRects().length)) continue;
       const container = node.closest('[data-nova-field]');
+      const pairs = (markdownLinks.get(linkKey(node.textContent, node.href)) || []).filter(label =>
+        !container || [label.split(':')[0], label, label + ':url'].includes(container.dataset.novaField));
+      if (pairs.length === 1) {
+        for (const part of [pairs[0], pairs[0] + ':url']) {
+          if (marked.has(part)) continue;
+          if (!byHandle.has(part)) byHandle.set(part, []);
+          byHandle.get(part).push(node);
+        }
+      }
+      const handle = urls.get(node.href);
+      if (!handle || handle.includes(':md_link:') || marked.has(handle)) continue;
       if (container && container.dataset.novaField !== handle.split(':')[0]) continue;
       if (!byHandle.has(handle)) byHandle.set(handle, []);
       byHandle.get(handle).push(node);
@@ -800,7 +823,7 @@ function setup(form) {
           const url = candidates.find(([handle]) => handle.endsWith(':url') && (handle.includes(':bard_') || handle.includes(':md_link:')));
           const label = url && candidates.find(([handle]) => handle === url[0].slice(0,-4));
           if (label) {
-            const pickLabel = label[0].includes(':md_link:') ? field.value === url[0] : field.value === label[0];
+            const pickLabel = field.value === url[0];
             candidates.splice(candidates.indexOf(pickLabel ? url : label),1);
           }
         }

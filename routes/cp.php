@@ -86,6 +86,9 @@ Route::post('nova/rules', function (Request $request) {
                 $blocks[$key] = $block['text'];
                 $kind = isset($block['part']) ? ($block['part'] === 'url' ? 'Link URL' : 'Link text') : strtoupper($block['tag']);
                 $labels[$key] = $field->display().' · '.$kind.' · '.mb_strimwidth($block['label'] ?? $block['text'],0,64,'…');
+                if (isset($block['part'])) {
+                    $labels[$key] .= ' · Line '.($block['line']+1);
+                }
                 $available[$key] = true;
                 $valueTypes[$key] = ($block['part'] ?? '') === 'url' ? 'url' : 'text';
             }
