@@ -1,0 +1,24 @@
+title: Stappenplan
+tabs:
+  main:
+    sections:
+      - fields:
+          - handle: title
+            field: { type: text, display: Titel }
+          - handle: stappen
+            field:
+              type: replicator
+              display: Stappen
+              sets:
+                instructies:
+                  display: Instructies
+                  sets:
+                    stap:
+                      display: Stap
+                      fields:
+                        - handle: heading
+                          field: { type: text, display: Kop, validate: required }
+                        - handle: toelichting
+                          field: { type: textarea, display: Toelichting }
+                        - handle: verwijzing
+                          field: { type: link, display: Verwijzing }

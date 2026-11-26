@@ -46,6 +46,14 @@ Route::post('nova/rules', function (Request $request) {
     try {
         $blocks = $labels = [];
         foreach ($entry->blueprint()->fields()->all() as $field) {
+            if ($field->type() === 'replicator') {
+                foreach (\InSpace\NovaStatamic\ReplicatorFields::discover($field,(array)$entry->get($field->handle()),true) as $key=>$child) {
+                    $blocks[$key] = $child['sample'];
+                    $labels[$key] = $child['label'];
+                    $available[$key] = $child['optional'];
+                    $valueTypes[$key] = $child['type'];
+                }
+            }
             if ($field->type() !== 'markdown' || !is_string($source = $entry->get($field->handle()))) { continue; }
             foreach (\InSpace\NovaStatamic\MarkdownBlocks::discover($field->handle(),$source) as $key=>$block) {
                 $blocks[$key] = $block['text'];
@@ -78,7 +86,7 @@ Route::post('nova/rules', function (Request $request) {
             }
             if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
         }
-        return response()->json($layout + ['previewValues'=>$samples+$blocks,'blockLabels'=>$labels]);
+        return response()->json($layout + ['previewValues'=>$samples+array_filter($blocks,fn ($value)=>$value !== ''),'blockLabels'=>$labels]);
     } catch (InvalidArgumentException|RuntimeException $error) {
         return response()->json(['error'=>$error->getMessage()],422);
     }

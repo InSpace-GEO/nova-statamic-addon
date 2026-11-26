@@ -68,13 +68,20 @@ final class DraftWriter
         $fields = $example->blueprint()->fields()->all();
         foreach (array_keys($plan['values'] + array_fill_keys($plan['omit_on_create'],true)) as $handle) {
             $field = $fields->get($handle);
+            if (in_array($handle,['slug','id','blueprint','template','layout','origin','author','published'],true)) {
+                throw new RuntimeException('A mapped field controls native entry identity.');
+            }
             $type = $field ? NativeField::valueType($field) : null;
             if (in_array($handle,$plan['markdown_fields'] ?? [],true)) {
                 $type = $field?->type() === 'markdown' ? 'text' : null;
             }
+            if (in_array($handle,$plan['replicator_fields'] ?? [],true)) {
+                if ($field?->type() !== 'replicator' || !is_array($plan['values'][$handle] ?? null)) { throw new RuntimeException('The destination Replicator field changed.'); }
+                continue;
+            }
             $writing = array_key_exists($handle,$plan['values']);
             $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
-            if (!$type || in_array($handle,['slug','id','blueprint','template','layout','origin','author','published'],true)
+            if (!$type
                 || ($writing && ($type !== $expected || ($type === 'url' && !NativeField::validUrl($plan['values'][$handle]))))
                 || (!$writing && $field->isRequired())) {
                 throw new RuntimeException('A mapped field changed or controls native entry identity.');

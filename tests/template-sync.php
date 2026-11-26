@@ -120,6 +120,15 @@ try {
     $fieldId = array_search($heading,$markdown['targets'],true);
     checked(is_string($fieldId) && $markdown['omissions'] === [$paragraph]);
     checked($registered['template_revision'] === 1 && $markdown['template']['definition']['fields'][0]['id'] === $fieldId);
+    $stepLink = 'stappen:set:stap:2:verwijzing';
+    $available[$stepLink] = true;
+    $types = [$stepLink=>'url'];
+    LayoutRules::handle("$dir/layouts",$scope,$stepLink,['revision'=>'1','changes'=>json_encode([$stepLink=>['purpose'=>'link_url']])]+$input,$available,$types);
+    $updated = LayoutRules::handle("$dir/layouts",$scope,$stepLink,['operation'=>'project','name'=>'Inspectiegids']+$input,$available,$types);
+    $updated['example'] = $markdown['example']+['stappen'=>[['type'=>'stap'],['type'=>'stap','verwijzing'=>'/advies']]];
+    $registered = Connection::syncLayout("$dir/markdown-site",$key,$scope,$updated);
+    $linkId = array_search($stepLink,$updated['targets'],true);
+    checked($registered['template_revision'] === 2 && array_column($updated['template']['definition']['fields'],'value_type','id')[$linkId] === 'url');
     echo "Template creation, default routing, repeat sync, updates, frozen revisions and conflict checks passed\n";
 } finally {
     proc_terminate($server);

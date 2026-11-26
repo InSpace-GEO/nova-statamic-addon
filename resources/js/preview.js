@@ -439,6 +439,7 @@ function setupRules(form) {
     for (const [key,label] of Object.entries(labels)) {
       const option = new Option(label,key);
       option.dataset.markdownBlock = 'true';
+      if (model?.purposes[key]?.link_url) option.dataset.valueType = 'url';
       field.add(option);
     }
     if (Object.hasOwn(labels,selected)) field.value = selected;
@@ -547,7 +548,7 @@ function setup(form) {
           node.querySelector('[data-nova-field],p,li,blockquote') || (node.checkVisibility ? !node.checkVisibility({visibilityProperty:true}) : !node.getClientRects().length)) continue;
       const handle = owners.get(normalize(node.textContent));
       if (!handle || marked.has(handle)) continue;
-      if (handle.includes(':') && handle.split(':')[2] !== node.localName) continue;
+      if (handle.includes(':') && !handle.includes(':set:') && handle.split(':')[2] !== node.localName) continue;
       const container = node.closest('[data-nova-field]');
       if (container && container.dataset.novaField !== handle.split(':')[0]) continue;
       if (!byHandle.has(handle)) byHandle.set(handle, []);
@@ -555,8 +556,10 @@ function setup(form) {
     }
     for (const node of region.querySelectorAll('a[href]')) {
       const handle = urls.get(node.href);
-      if (!handle || marked.has(handle) || node.closest('[data-nova-field],nav,footer,[hidden],[aria-hidden="true"]')
+      if (!handle || marked.has(handle) || node.closest('nav,footer,[hidden],[aria-hidden="true"]')
           || !node.getClientRects().length) continue;
+      const container = node.closest('[data-nova-field]');
+      if (container && container.dataset.novaField !== handle.split(':')[0]) continue;
       if (!byHandle.has(handle)) byHandle.set(handle, []);
       byHandle.get(handle).push(node);
     }

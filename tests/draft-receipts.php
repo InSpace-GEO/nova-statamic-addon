@@ -127,7 +127,35 @@ try {
         || !str_contains($body,'<h2>Voorbereiding</h2>') || !str_contains($body,'Houd het inspectiepunt vrij.')
         || Entry::find($guide->id())->get('content') !== $source) { throw new RuntimeException('Markdown publication changed the wrong block.'); }
     echo "Stored Markdown heading mapping and paragraph omission verified on the public page.\n";
+    $steps = Entry::find('128173cd-78e6-4a45-bf9a-000000000010');
+    $originalRows = $steps->get('stappen');
+    $parent = $steps->blueprint()->fields()->all()->get('stappen');
+    $disabled = ['enabled'=>false]+$originalRows[0];
+    $choices = \InSpace\NovaStatamic\ReplicatorFields::discover($parent,[$originalRows[0],$disabled,$originalRows[1]]);
+    if ($choices['stappen:set:stap:2:heading']['index'] !== 2 || $choices['stappen:set:stap:2:heading']['optional']
+        || isset($choices['stappen:set:stap:3:heading'])) { throw new RuntimeException('Disabled or required Replicator field discovery mismatch.'); }
+    $setAuthority = ['scope'=>[$steps->locale(),'inspectiegids','stappen',$steps->id()],
+        'example'=>\InSpace\NovaStatamic\DraftWriter::captureExample($steps),'targets'=>['heading'=>'stappen:set:stap:2:heading','url'=>'stappen:set:stap:2:verwijzing'],
+        'omissions'=>['stappen:set:stap:2:toelichting']]+$authority;
+    $setAuthority['template']['definition']['fields'][] = ['id'=>'url','value_type'=>'url']+$field;
+    file_put_contents($folder.'/'.$template.'-3.json',json_encode($setAuthority,JSON_THROW_ON_ERROR));
+    $setDelivery = ['id'=>'00000000-0000-4000-8000-000000000090','url'=>$guideDelivery['url'].'-steps',
+        'configuration'=>['revision'=>3,'fields'=>$setAuthority['template']['definition']['fields']]+$publish['configuration'],
+        'content'=>['heading'=>'Bekijk het inspectierapport','url'=>'https://example.org/rapport']]+$publish;
+    $setBytes = json_encode($setDelivery,JSON_THROW_ON_ERROR);
+    $setId = \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$setBytes,$actor->id(),$attempt,'"'.hash('sha256',$setBytes).'"',true);
+    $setEntry = Entry::find($setId);
+    $rows = $setEntry->get('stappen');
+    $guest = file_get_contents('http://127.0.0.1'.$setEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    if ($rows[0] !== $originalRows[0] || $rows[1]['id'] !== $originalRows[1]['id'] || isset($rows[1]['toelichting'])
+        || !str_contains($guest,'<h2>Bekijk het inspectierapport</h2>') || !str_contains($guest,'href="https://example.org/rapport"')
+        || str_contains($guest,'De inspecteur laat de opname zien.') || Entry::find($steps->id())->get('stappen') !== $originalRows) {
+        throw new RuntimeException('Replicator delivery changed the wrong block or lost its published template.');
+    }
+    echo "Published the second Replicator block with mapped heading and URL, omission and intact sibling.\n";
 } finally {
+    $setEntry = Entry::findByUri('/inspectiegids/'.$slug.'-steps',$example->locale());
+    if ($setEntry && $setEntry->slug() === $slug.'-steps') { $setEntry->delete(); }
     $guideEntry = Entry::findByUri('/inspectiegids/'.$slug,$example->locale());
     if ($guideEntry && $guideEntry->slug() === $slug) { $guideEntry->delete(); }
     $publicEntry = Entry::findByUri('/werkgebieden/'.$slug.'-public',$example->locale());
