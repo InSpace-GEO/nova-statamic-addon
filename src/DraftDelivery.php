@@ -37,8 +37,9 @@ final class DraftDelivery
             $job = ['actor'=>$actor,'bytes'=>$bytes,'event'=>$identity + ['event_id'=>(string)Str::uuid(),'kind'=>'received_complete'],'phase'=>'receiving'];
             self::store($path,$job);
         }
+        if ($job['phase'] === 'retired') { throw new ServiceReadError(410); }
         if ($job['phase'] === 'receiving') {
-            self::send($connection,$job['event']);
+            self::send($connection,$job,$path);
             $job['phase'] = 'received';
             self::store($path,$job);
         }
@@ -73,7 +74,7 @@ final class DraftDelivery
             self::store($path,$job);
         }
         if ($job['phase'] === 'reporting') {
-            self::send($connection,$job['event']);
+            self::send($connection,$job,$path);
             $job['phase'] = 'complete';
             unset($job['bytes']);
             self::store($path,$job);
@@ -86,8 +87,9 @@ final class DraftDelivery
         return $job['draft_id'];
     }
 
-    private static function send(array $connection, array $event): void
+    private static function send(array $connection, array $job, string $path): void
     {
+        $event = $job['event'];
         $url = $connection['base_url'].'/v1/sites/'.$event['site_id'].'/deliveries/'.$event['delivery_id'].'/events';
         $http = curl_init($url);
         $body = '';
@@ -106,6 +108,12 @@ final class DraftDelivery
             }]);
         $ok = curl_exec($http);
         $status = curl_getinfo($http,CURLINFO_RESPONSE_CODE);
+        if ($status === 410) {
+            // Keep the frozen snapshot and exact pending receipt for reconciliation.
+            $job['phase'] = 'retired';
+            self::store($path,$job);
+            throw new ServiceReadError(410);
+        }
         if (in_array($status,[429,503],true) && $retryAfter !== '') {
             throw new ServiceReadError($status,$retryAfter);
         }
