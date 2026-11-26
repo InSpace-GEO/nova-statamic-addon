@@ -4,6 +4,7 @@ namespace InSpace\NovaStatamic;
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
 use League\CommonMark\Extension\CommonMark\Node\Block\Heading;
+use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\Node\Block\Paragraph;
 use League\CommonMark\Node\Inline\Text;
@@ -29,7 +30,8 @@ final class MarkdownBlocks
             if ($node->getEndLine() === $line+1 && !str_contains($lines[$line],'{{')) {
                 $link = self::inlineLink($node,$lines[$line]);
                 if ($link) {
-                    $id = "$handle:md_link:a:".$tag.':'.$counts[$tag];
+                    $kind = $link['image'] ? 'md_image:img' : 'md_link:a';
+                    $id = "$handle:$kind:".$tag.':'.$counts[$tag];
                     $fields[$id] = ['part'=>'label','text'=>$link['label']]+$link+['tag'=>$tag,'line'=>$line];
                     $fields[$id.':url'] = ['part'=>'url','text'=>$link['url']]+$link+['tag'=>$tag,'line'=>$line];
                     continue;
@@ -55,23 +57,31 @@ final class MarkdownBlocks
         return $fields;
     }
 
-    /** Confirm the exact byte span of one inline link against the parsed Markdown. */
+    /** Confirm the exact byte span of one inline link or image against the parsed Markdown. */
     private static function inlineLink($node,string $raw): ?array
     {
         $link = null;
         foreach ($node->children() as $child) {
             if ($child instanceof Text) { continue; }
-            if (!$child instanceof Link || $link || !$child->firstChild() instanceof Text || $child->firstChild() !== $child->lastChild()) { return null; }
+            if ((!$child instanceof Link && !$child instanceof Image) || $link) { return null; }
+            $text = $child->firstChild();
+            if ((!$text instanceof Text && !($child instanceof Image && $text === null)) || $text !== $child->lastChild()) { return null; }
             $link = $child;
         }
-        if (!$link || preg_match_all('~\[([^\[\]\\\\]+)\]\(([^()\s<>\\\\]+)(\s+"[^"\\\\]*")?\)~u',$raw,$matches,PREG_SET_ORDER | PREG_OFFSET_CAPTURE) !== 1) { return null; }
+        if (!$link || preg_match_all('~\[([^\[\]\\\\]*)\]\(([^()\s<>\\\\]+)(\s+"[^"\\\\]*")?\)~u',$raw,$matches,PREG_SET_ORDER | PREG_OFFSET_CAPTURE) !== 1) { return null; }
         $m = $matches[0];
         [$whole,$start] = $m[0];
-        $label = $link->firstChild()->getLiteral();
+        $image = $link instanceof Image;
+        if ($image) {
+            if ($start === 0 || $raw[$start-1] !== '!') { return null; }
+            --$start;
+            $whole = '!'.$whole;
+        }
+        $label = $link->firstChild()?->getLiteral() ?? '';
         $url = $link->getUrl();
         if (html_entity_decode($m[1][0],ENT_QUOTES|ENT_HTML5,'UTF-8') !== $label || html_entity_decode($m[2][0],ENT_QUOTES|ENT_HTML5,'UTF-8') !== $url
             || !(NativeField::validUrl($url) || (str_starts_with($url,'/') && !str_starts_with($url,'//') && !preg_match('/[\s{}<>]/',$url)))) { return null; }
-        return ['label'=>$label,'url'=>$url,'before'=>substr($raw,0,$start),'after'=>substr($raw,$start+strlen($whole)),
+        return ['image'=>$image,'label'=>$label,'url'=>$url,'before'=>substr($raw,0,$start),'after'=>substr($raw,$start+strlen($whole)),
             'rawLabel'=>$m[1][0],'rawUrl'=>$m[2][0],'title'=>$m[3][0] ?? ''];
     }
 
@@ -83,9 +93,10 @@ final class MarkdownBlocks
 
     private static function writeLink(array $block,array $parts): string
     {
-        if (array_key_exists('label',$parts) && $parts['label'] === '') { throw new RuntimeException('A mapped Markdown link label needs nonempty text.'); }
+        $image = !empty($block['image']);
+        if (!$image && array_key_exists('label',$parts) && $parts['label'] === '') { throw new RuntimeException('A mapped Markdown link label needs nonempty text.'); }
         $label = array_key_exists('label',$parts) ? self::literal($parts['label'] ?? '') : $block['rawLabel'];
-        if ($label === '' && isset($parts['url'])) { throw new RuntimeException('A mapped Markdown link URL needs link text.'); }
+        if (!$image && $label === '' && isset($parts['url'])) { throw new RuntimeException('A mapped Markdown link URL needs link text.'); }
         $url = $block['rawUrl'] ?? null;
         if (array_key_exists('url',$parts)) {
             $value = $parts['url'];
@@ -93,7 +104,7 @@ final class MarkdownBlocks
             $url = $value === null ? null : strtr(htmlspecialchars($value,ENT_QUOTES,'UTF-8'),['('=>'&#40;',')'=>'&#41;']);
             if ($url === null && !array_key_exists('label',$parts)) { $label = self::literal($block['label']); }
         }
-        $inner = $label !== '' && $url !== null ? '['.$label.']('.$url.$block['title'].')' : $label;
+        $inner = ($image || $label !== '') && $url !== null ? ($image ? '![' : '[').$label.']('.$url.$block['title'].')' : $label;
         return $block['before'].$inner.$block['after'];
     }
 
@@ -183,7 +194,7 @@ final class MarkdownBlocks
             }
             foreach ($updates as $key=>$update) {
                 $target = $saved['targets'][$key] ?? null;
-                if (!$target || $target['design'] !== $update['design'] || ($update['literal'] ?? null) === '' || ($update['parts']['label'] ?? null) === '') {
+                if (!$target || $target['design'] !== $update['design'] || ($update['literal'] ?? null) === '' || (!str_contains($key,':md_image:') && ($update['parts']['label'] ?? null) === '')) {
                     throw new RuntimeException('The Markdown block has no matching saved mapping or needs a nonempty replacement.');
                 }
                 $candidates = $matches[$target['tag']][$target['hash']] ?? [];

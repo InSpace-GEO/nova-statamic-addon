@@ -8,6 +8,7 @@ cp /extension/dev/example.md content/collections/services/example.md
 cp -n /extension/dev/consultation.md content/collections/services/consultation.md
 cp /extension/dev/nova-service.antlers.html resources/views/nova-service.antlers.html
 cp /extension/dev/nova-service-layout.antlers.html resources/views/nova-service-layout.antlers.html
+cp -Rn /extension/dev/demo/public/. public/
 cp -Rn /extension/dev/demo/content/. content/
 cp -Rn /extension/dev/demo/resources/. resources/
 chown -R application:application content resources/blueprints

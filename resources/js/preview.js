@@ -514,7 +514,7 @@ function setupRules(form) {
     for (const [key,label] of Object.entries(labels)) {
       const option = new Option(label,key);
       option.dataset.markdownBlock = 'true';
-      if (model?.purposes[key]?.link_url) option.dataset.valueType = 'url';
+      if ((model?.purposes[key]?.link_url || key.endsWith(':url') && model?.purposes[key]?.image_url)) option.dataset.valueType = 'url';
       field.add(option);
     }
     if (Object.hasOwn(labels,selected)) field.value = selected;
@@ -719,19 +719,20 @@ function setup(form) {
     const linkFields = new Set([...field.options].filter(option => option.dataset.valueType === 'url').map(option => option.value));
     // Match both halves of a native Markdown link. A label or URL alone can be shared by several buttons.
     const markdownLinks = new Map();
-    const linkKey = (label, href) => JSON.stringify([normalize(label), href]);
+    const linkKey = (tag, label, href) => JSON.stringify([tag, normalize(label), href]);
     for (const handle of linkFields) {
-      if (!handle.includes(':md_link:') || !handle.endsWith(':url')) continue;
+      if (!/:(md_link|md_image):/.test(handle) || !handle.endsWith(':url')) continue;
       const label = handle.slice(0, -4);
       if (!selectable.has(label) || typeof values[label] !== 'string' || !values[handle]) continue;
       let href;
       try { href = new URL(values[handle], region.ownerDocument.baseURI).href; }
       catch { continue; }
-      const key = linkKey(values[label], href);
+      const key = linkKey(handle.includes(':md_image:') ? 'img' : 'a', values[label], href);
       if (!markdownLinks.has(key)) markdownLinks.set(key, []);
       markdownLinks.get(key).push(label);
     }
     for (const [handle, value] of Object.entries(values)) {
+      if (handle.includes(':md_image:')) continue;
       if (Array.isArray(value)) {
         if (marked.has(handle) || !value.length) continue;
         const links = [...region.querySelectorAll('a[href]')].filter(node =>
@@ -775,11 +776,11 @@ function setup(form) {
       if (!byHandle.has(handle)) byHandle.set(handle, []);
       byHandle.get(handle).push(node);
     }
-    for (const node of region.querySelectorAll('a[href]')) {
+    for (const node of region.querySelectorAll('a[href],img[src]')) {
       if (node.closest('nav,footer,[hidden],[aria-hidden="true"]') ||
           (node.checkVisibility ? !node.checkVisibility({visibilityProperty:true}) : !node.getClientRects().length)) continue;
       const container = node.closest('[data-nova-field]');
-      const pairs = (markdownLinks.get(linkKey(node.textContent, node.href)) || []).filter(label =>
+      const pairs = (markdownLinks.get(linkKey(node.localName, node.alt ?? node.textContent, node.src ?? node.href)) || []).filter(label =>
         !container || [label.split(':')[0], label, label + ':url'].includes(container.dataset.novaField));
       if (pairs.length === 1) {
         for (const part of [pairs[0], pairs[0] + ':url']) {
@@ -788,6 +789,7 @@ function setup(form) {
           byHandle.get(part).push(node);
         }
       }
+      if (node.localName === 'img') continue;
       const handle = urls.get(node.href);
       if (!handle || handle.includes(':md_link:') || marked.has(handle)) continue;
       if (container && container.dataset.novaField !== handle.split(':')[0]) continue;
@@ -843,7 +845,7 @@ function setup(form) {
         const candidates = [...targets(region)].filter(([handle,nodes]) =>
           nodes.some(node => marker && !handle.includes(':') ? node === marker : node.contains(event.target)));
         if (candidates.length === 2) {
-          const url = candidates.find(([handle]) => handle.endsWith(':url') && (handle.includes(':bard_') || handle.includes(':md_link:')));
+          const url = candidates.find(([handle]) => handle.endsWith(':url') && (handle.includes(':bard_') || /:(md_link|md_image):/.test(handle)));
           const label = url && candidates.find(([handle]) => handle === url[0].slice(0,-4));
           if (label) {
             const pickLabel = field.value === url[0];

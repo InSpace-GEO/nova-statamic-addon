@@ -27,6 +27,10 @@ final class LayoutRules
 
     private static function textPurposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
+        if (str_contains($handle,':md_image:')) {
+            $image = $valueType === 'url' ? ['image_url'=>'Image URL'] : ['image_alt'=>'Image description'];
+            return ['unmapped'=>'Keep existing content'] + ($optional ? ['omit'=>'Omit this field from new pages'] : []) + $image + ['custom'=>'Custom purpose'];
+        }
         if (in_array($valueType,['terms','fixed_terms'],true)) {
             return ['unmapped'=>'Keep example terms'] + ($optional ? ['omit'=>'Omit terms from new entries'] : [])
                 + ($valueType === 'fixed_terms' ? ['fixed_terms'=>'Choose terms for new entries'] : []);
