@@ -326,6 +326,20 @@ try {
     file_put_contents($folder.'/'.$template.'-13.json',json_encode($gridAuthority,JSON_THROW_ON_ERROR));
     $gridDelivery = ['id'=>'00000000-0000-4000-8000-000000000131','url'=>$guideDelivery['url'].'-grid',
         'configuration'=>['revision'=>13]+$publish['configuration'],'content'=>['heading'=>'Tuininspectie']]+$publish;
+    $invalidGrid = ['id'=>'00000000-0000-4000-8000-00000000013a','url'=>$gridDelivery['url'].'-invalid','content'=>['heading'=>'']]+$gridDelivery;
+    $invalidItem = ['id'=>$invalidGrid['id']]+$listing;
+    $queueDirectory = $dir.'/validation-worker';
+    \InSpace\NovaStatamic\DeliveryWorker::run($queueDirectory,$origin,$site,
+        fn ($cursor)=>json_encode(['items'=>[$invalidItem],'next_cursor'=>'1']),
+        fn ($item)=>$applyVersion($invalidGrid));
+    $failed = \InSpace\NovaStatamic\DeliveryWorker::failedDeliveries($queueDirectory,$origin,$site);
+    $history = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
+    $events = array_filter($history,fn ($event)=>$event['delivery_id'] === $invalidGrid['id']);
+    if (count($failed) !== 1 || !str_contains($failed[0]['error'],'Controlepunten (row 2) · Locatie')
+        || array_column($events,'kind') !== ['received_complete']
+        || Entry::findByUri('/inspectiegids/'.$slug.'-grid-invalid',$example->locale())) {
+        throw new RuntimeException('Expected a field-specific validation failure before publishing. '.($failed[0]['error'] ?? 'No worker error.'));
+    }
     $gridId = $applyVersion($gridDelivery);
     $gridEntry = Entry::find($gridId);
     $rows = $gridEntry->get('controles');
@@ -594,6 +608,8 @@ try {
         proc_close($web);
     }
 } finally {
+    $invalidEntry = Entry::findByUri('/inspectiegids/'.$slug.'-grid-invalid',$example->locale());
+    if ($invalidEntry && $invalidEntry->slug() === $slug.'-grid-invalid') { $invalidEntry->delete(); }
     $conflictPage = Entry::findByUri('/werkgebieden/'.$slug.'-conflict',$example->locale());
     if ($conflictPage && !$conflictPage->published() && $conflictPage->slug() === $slug.'-conflict') { $conflictPage->delete(); }
     // The HTTP worker used an independent Stache cache, so the parent may not see this draft.

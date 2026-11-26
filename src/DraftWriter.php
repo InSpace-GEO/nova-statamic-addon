@@ -44,7 +44,33 @@ final class DraftWriter
             if (count($ids) !== count($paths)) { throw new RuntimeException('An entry asset is unavailable. Review the selected files.'); }
             $data[$handle] = $ids;
         }
-        $fields->addValues($data)->validator()->withReplacements(['collection'=>$entry->collectionHandle(),'site'=>$entry->locale()])->validate();
+        try {
+            $fields->addValues($data)->validator()->withReplacements(['collection'=>$entry->collectionHandle(),'site'=>$entry->locale()])->validate();
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            // Custom validation messages can contain submitted values. Identify the blueprint fields instead.
+            $invalid = [];
+            foreach (array_keys($error->errors()) as $attribute) {
+                $parts = explode('.',(string)$attribute);
+                $field = $fields->all()->get($parts[0]);
+                if (!$field) { continue; }
+                $name = $field->display();
+                if (isset($parts[1]) && ctype_digit($parts[1]) && in_array($field->type(),['replicator','grid'],true)) {
+                    $index = (int)$parts[1];
+                    $name .= ' (row '.($index+1).')';
+                    if (isset($parts[2])) {
+                        $type = $field->fieldtype();
+                        $set = $data[$parts[0]][$index]['type'] ?? null;
+                        $children = $field->type() === 'grid' ? $type->fields($index)
+                            : (is_string($set) && isset($type->flattenedSetsConfig()[$set]) ? $type->fields($set,$index) : null);
+                        $child = $children?->all()->get($parts[2]);
+                        if ($child) { $name .= ' · '.$child->display(); }
+                    }
+                }
+                $invalid[$name] = true;
+            }
+            $detail = $invalid ? ' for '.implode(', ',array_keys($invalid)) : '';
+            throw new RuntimeException('Statamic blueprint validation failed'.$detail.'. Check the field rules and supplied content.');
+        }
     }
 
     /** Save a verified snapshot to its owned native entry. */
