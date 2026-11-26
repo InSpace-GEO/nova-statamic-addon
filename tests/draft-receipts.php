@@ -428,7 +428,36 @@ try {
         throw new RuntimeException('A later delivery lost the nested list target after omission.');
     }
     echo "Published and updated a nested Bard list item after omitting a preceding sibling.\n";
+    $table = Entry::find('128173cd-78e6-4a45-bf9a-000000000014');
+    $tableAuthority = ['scope'=>[$table->locale(),'inspectiegids','verslag',$table->id()],
+        'example'=>\InSpace\NovaStatamic\DraftWriter::captureExample($table),'targets'=>['heading'=>'report_body:bard_cell:td:2'],
+        'omissions'=>['report_body:bard_cell:th:1']]+$authority;
+    file_put_contents($folder.'/'.$template.'-15.json',json_encode($tableAuthority,JSON_THROW_ON_ERROR));
+    $tableDelivery = ['id'=>'00000000-0000-4000-8000-000000000151','url'=>$guideDelivery['url'].'-tabel',
+        'configuration'=>['revision'=>15]+$publish['configuration'],'content'=>['heading'=>'Twaalf centimeter']]+$publish;
+    $tableId = $applyVersion($tableDelivery);
+    $entry = Entry::find($tableId);
+    $guest = file_get_contents('http://127.0.0.1'.$entry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    $dom = new DOMDocument();
+    $dom->loadHTML($guest,LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+    $xpath = new DOMXPath($dom);
+    if (!$xpath->query('//table//th[@colspan="2" and not(normalize-space())]')->length ||
+        $xpath->evaluate('string(//table//tr[2]/td[2]//em)') !== 'Twaalf centimeter') {
+        throw new RuntimeException('Bard table lost its cell position, formatting or column span.');
+    }
+    $rows = $entry->get('report_body');
+    $rows[0]['content'][1]['content'][0]['content'][0]['content'][0]['text'] = 'Redactioneel meetpunt';
+    $entry->set('report_body',$rows)->save();
+    $later = ['id'=>'00000000-0000-4000-8000-000000000152','version_number'=>2,'content_item_version_id'=>'102',
+        'source_sha256'=>str_repeat('c',64),'content'=>['heading'=>'Tien centimeter']]+$tableDelivery;
+    $rows[0]['content'][1]['content'][1]['content'][0]['content'][0]['text'] = 'Tien centimeter';
+    if ($applyVersion($later) !== $tableId || Entry::find($tableId)->get('report_body') !== $rows) {
+        throw new RuntimeException('Bard table update overwrote an adjacent editorial change.');
+    }
+    echo "Bard table publication retained the empty spanning header and updated the formatted measurement.\n";
 } finally {
+    $entry = Entry::findByUri('/inspectiegids/'.$slug.'-tabel',$example->locale());
+    if ($entry && $entry->slug() === $slug.'-tabel') { $entry->delete(); }
     $entry = Entry::findByUri('/inspectiegids/'.$slug.'-lijst',$example->locale());
     if ($entry && $entry->slug() === $slug.'-lijst') { $entry->delete(); }
     $gridEntry = Entry::findByUri('/inspectiegids/'.$slug.'-grid',$example->locale());

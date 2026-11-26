@@ -27,8 +27,21 @@ final class BardFields
                         yield from self::blocks($row['content'] ?? [],$path.'.'.$item.'.');
                     }
                 }
+            } elseif (($node['type'] ?? null) === 'table') {
+                foreach ($node['content'] ?? [] as $r=>$row) {
+                    if (($row['type'] ?? null) !== 'tableRow') { continue; }
+                    foreach ($row['content'] ?? [] as $c=>$cell) {
+                        $tag = match ($cell['type'] ?? null) { 'tableHeader'=>'th','tableCell'=>'td',default=>null };
+                        if (!$tag) { continue; }
+                        foreach ($cell['content'] ?? [] as $p=>$paragraph) {
+                            if (($paragraph['type'] ?? null) === 'paragraph') {
+                                yield "$path.$r.$c.$p" => [$paragraph,$tag];
+                            }
+                        }
+                    }
+                }
             } elseif ($prefix === '' || ($node['type'] ?? null) === 'paragraph') {
-                yield ($prefix === '' ? $index : $path) => $node;
+                yield ($prefix === '' ? $index : $path) => [$node,$prefix === '' ? null : 'li'];
             }
         }
     }
@@ -53,13 +66,13 @@ final class BardFields
     public static function discover(string $parent,array $nodes): array
     {
         $fields = $counts = [];
-        foreach (self::blocks($nodes) as $index=>$node) {
+        foreach (self::blocks($nodes) as $index=>[$node,$container]) {
             $type = $node['type'] ?? '';
             if (!in_array($type,['heading','paragraph'],true)) { continue; }
             $level = $node['attrs']['level'] ?? 1;
             if ($type === 'heading' && !in_array($level,[1,2,3,4,5,6],true)) { continue; }
             $tag = $type === 'paragraph' ? 'p' : 'h'.$level;
-            if (str_contains((string)$index,'.')) { $type = 'item'; $tag = 'li'; }
+            if ($container !== null) { $type = $container === 'li' ? 'item' : 'cell'; $tag = $container; }
             $number = $counts[$tag] = ($counts[$tag] ?? 0) + 1;
             $content = $node['content'] ?? [];
             if (!is_array($content)) { continue; }
@@ -69,7 +82,8 @@ final class BardFields
                 if (($child['type'] ?? null) !== 'text' || !is_string($text) || trim($text) === '') { continue; }
                 $whole = count($content) === 1;
                 $id = $whole ? $key : $key.':run:'.($run+1);
-                $label = ($type === 'item' ? 'List item' : strtoupper($tag)).' '.$number.($whole ? '' : ' · Text '.($run+1));
+                $kind = match ($tag) { 'li'=>'List item','th'=>'Table header','td'=>'Table cell',default=>strtoupper($tag) };
+                $label = $kind.' '.$number.($whole ? '' : ' · Text '.($run+1));
                 $fields[$id] = ['node'=>$index,'run'=>$run,'whole'=>$whole,'text'=>$text,'structuralLabel'=>$label,'label'=>$label.' · '.mb_strimwidth(trim($text),0,60,'…')];
                 $mark = self::linkMark($child);
                 $href = $child['marks'][$mark]['attrs']['href'] ?? null;
@@ -91,7 +105,7 @@ final class BardFields
     {
         $groups = [];
         foreach ($plan['values'] + array_fill_keys($plan['omit_on_create'],null) as $key=>$value) {
-            if (!preg_match('/^[^:]+:bard_(heading|paragraph|item):/',$key)) { continue; }
+            if (!preg_match('/^[^:]+:bard_(heading|paragraph|item|cell):/',$key)) { continue; }
             [$parent] = explode(':',$key,2);
             $groups[$parent][$key] = $value;
             unset($plan['values'][$key]);
@@ -128,6 +142,11 @@ final class BardFields
                         $block['content'][$run]['marks'][$dest['mark']]['attrs']['href'] = $value;
                     }
                 } elseif ($value === null && $dest['whole']) {
+                    if (str_contains($key,':bard_cell:')) {
+                        // Keep the paragraph and its cell so column spans and neighboring data stay aligned.
+                        $block['content'] = [];
+                        continue;
+                    }
                     if ($path && (int)$index === array_key_first($siblings) && count($siblings) > 1
                         && (array_values($siblings)[1]['type'] ?? '') !== 'paragraph') {
                         // A list item needs its leading paragraph when it still owns a nested list.
