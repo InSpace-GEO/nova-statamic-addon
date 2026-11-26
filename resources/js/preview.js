@@ -179,6 +179,7 @@ function setupRules(form) {
   const field = form.elements.field;
   const type = shell.querySelector('[data-type]');
   const purpose = form.elements.purpose;
+  const termPicker = form.querySelector('[data-fixed-terms]');
   const instructions = form.elements.instructions;
   const required = form.querySelector('[data-require-value]');
   const label = form.elements.customPurpose;
@@ -281,14 +282,22 @@ function setupRules(form) {
     if (!(current.purpose in options)) options[current.purpose] = 'Existing mapping: ' + current.purpose;
     purpose.replaceChildren(...Object.entries(options).map(([value, text]) => new Option(text, value)));
     purpose.value = current.purpose;
-    const mapped = !['unmapped','omit'].includes(current.purpose);
+    const fixed = current.purpose === 'fixed_terms';
+    termPicker.closest('label').hidden = !fixed;
+    if (fixed) {
+      const selected = current.terms || [];
+      const terms = {...model.termOptions[handle]};
+      for (const id of selected) if (!(id in terms)) terms[id] = 'Unavailable · ' + id;
+      termPicker.replaceChildren(...Object.entries(terms).map(([id,name]) => new Option(name,id,false,selected.includes(id))));
+    }
+    const mapped = !fixed && !['unmapped','omit'].includes(current.purpose);
     required.closest('label').hidden = !mapped;
     required.disabled = model.requiredFields.includes(handle);
     required.checked = mapped && (required.disabled || current.required === true);
     instructions.value = current.instructions || '';
     label.value = current.label || '';
     label.closest('label').hidden = current.purpose !== 'custom';
-    form.querySelector('[data-guidance]').hidden = ['unmapped', 'omit'].includes(current.purpose);
+    form.querySelector('[data-guidance]').hidden = !mapped;
     if (current.purpose === 'custom') form.querySelector('[data-guidance]').open = true;
     renderOverview();
   }
@@ -361,6 +370,8 @@ function setupRules(form) {
     if (!model) return;
     const value = {purpose:purpose.value, instructions:instructions.value, required:required.checked};
     if (value.purpose === 'custom') value.label = label.value;
+    if (value.purpose === 'fixed_terms') value.terms = rule(field.value).purpose === 'fixed_terms'
+      ? Array.from(termPicker.selectedOptions, option => option.value) : [];
     dirty(field.value, value);
     renderField();
     if (seoSource(field.value)) renderSeo();
@@ -393,6 +404,10 @@ function setupRules(form) {
     data.set('contentType', type.value);
     if (operation === 'saveLayout') {
       for (const change of Object.values(previous.changes)) {
+        if (change.purpose === 'fixed_terms' && !change.terms?.length) {
+          status.textContent = 'Choose at least one term for each fixed taxonomy field.';
+          return;
+        }
         if (change.purpose === 'custom' && (!change.label?.trim() || !change.instructions?.trim())) {
           status.textContent = 'Enter a name and guidance for each custom purpose.';
           return;
@@ -440,6 +455,7 @@ function setupRules(form) {
         }
       }
       next.blockLabels = result.blockLabels || {};
+      next.termOptions = result.termOptions || {};
       if (seq !== ticket && operation === 'read') return;
       next.layoutOwner = result.layoutOwner;
       if (active === identity && owner !== result.layoutOwner) {
@@ -471,7 +487,7 @@ function setupRules(form) {
       }
     }
   }
-  required.onchange = purpose.onchange = edit;
+  termPicker.onchange = required.onchange = purpose.onchange = edit;
   label.oninput = instructions.oninput = edit;
   field.addEventListener('change', renderField);
   function updateBlockOptions(labels = {}) {

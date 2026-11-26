@@ -7,7 +7,33 @@ final class NativeField
 {
     public static function layoutType(Field $field): ?string
     {
-        return $field->type() === 'terms' ? 'terms' : self::valueType($field);
+        if ($field->type() !== 'terms') { return self::valueType($field); }
+        if (in_array($field->handle(),['slug','id','blueprint','template','layout','origin','author','published','redirect'],true)) { return null; }
+        return $field->get('taxonomies') && !$field->get('query_scopes') ? 'fixed_terms' : 'terms';
+    }
+
+    public static function termOptions(Field $field,string $site,$user,?array $ids = null): array
+    {
+        if (self::layoutType($field) !== 'fixed_terms') { return []; }
+        $taxonomies = array_filter((array)$field->get('taxonomies'),static function ($handle) use ($user) {
+            $taxonomy = \Statamic\Facades\Taxonomy::findByHandle($handle);
+            return $taxonomy && $user->can('view',$taxonomy);
+        });
+        $query = \Statamic\Facades\Term::query()->whereIn('taxonomy',array_values($taxonomies))->where('site',$site);
+        if ($ids !== null) { $query->whereIn('id',$ids); }
+        $options = [];
+        foreach ($query->get() as $term) { $options[$term->id()] = $term->title().' · '.$term->taxonomyHandle(); }
+        return $options;
+    }
+
+    public static function fixedTermValue(?Field $field,string $site,$user,array $ids): mixed
+    {
+        $max = $field?->get('max_items');
+        if (!$field || !$ids || !array_is_list($ids) || count(array_filter($ids,'is_string')) !== count($ids)
+            || ($max && count($ids)>$max) || array_diff($ids,array_keys(self::termOptions($field,$site,$user,$ids)))) {
+            throw new \RuntimeException('A fixed term is unavailable for this field, user or site. Review the selected terms.');
+        }
+        return $field->fieldtype()->process($ids);
     }
 
     public static function valueType(Field $field): ?string

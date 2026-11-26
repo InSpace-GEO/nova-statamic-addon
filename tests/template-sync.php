@@ -134,6 +134,22 @@ try {
     $linkId = array_search($stepLink,$updated['targets'],true);
     checked($registered['template_revision'] === 2 && array_column($updated['template']['definition']['fields'],'value_type','id')[$linkId] === 'url');
     checked(array_column($updated['template']['definition']['fields'],'value_type','id')[array_search($bardLink,$updated['targets'],true)] === 'url');
+    $types['onderwerpen'] = 'fixed_terms';
+    foreach (['onderhoud','renovatie'] as $index=>$slug) {
+        $terms = ['onderwerpen::'.$slug];
+        $changes = ['onderwerpen'=>['purpose'=>'fixed_terms','terms'=>$terms]];
+        LayoutRules::handle("$dir/layouts",$scope,$heading,['revision'=>(string)(2+$index),'changes'=>json_encode($changes)]+$input,$available,$types);
+        $projected = LayoutRules::handle("$dir/layouts",$scope,$heading,['operation'=>'project','name'=>'Inspectiegids']+$input,$available,$types);
+        $projected['example'] = $updated['example'];
+        $fixed = Connection::syncLayout("$dir/markdown-site",$key,$scope,$projected);
+        checked($fixed['template_revision'] === 3+$index && !str_contains(file_get_contents($file),$terms[0]));
+    }
+    foreach ([3=>'onderhoud',4=>'renovatie'] as $revision=>$slug) {
+        $files = glob("$dir/markdown-site/templates/*/".$fixed['template_id']."-$revision.json");
+        checked(count($files) === 1);
+        $authority = json_decode(file_get_contents($files[0]),true,flags:JSON_THROW_ON_ERROR);
+        checked($authority['fixed_terms'] === ['onderwerpen'=>['onderwerpen::'.$slug]]);
+    }
     echo "Template creation, default routing, repeat sync, updates, frozen revisions and conflict checks passed\n";
 } finally {
     proc_terminate($server);

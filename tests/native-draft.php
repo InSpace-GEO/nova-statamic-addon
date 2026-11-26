@@ -64,6 +64,13 @@ try {
     $next = ['id'=>'00000000-0000-4000-8000-000000000003','version_number'=>2,
         'content_item_version_id'=>'102','source_sha256'=>str_repeat('f',64)]+$delivery;
     $nextPlan = ['values'=>['body_heading'=>'Vervolginspectie']]+$plan;
+    $fixedPlan = ['fixed_terms'=>['onderwerpen'=>['onderwerpen::onderhoud']]]+$plan;
+    $fixedUrl = $delivery['url'].'-fixed';
+    $fixed = Entry::find(DraftWriter::create($dir,['url'=>$fixedUrl]+$delivery,$fixedPlan,$actor->id()));
+    if ($fixed->get('onderwerpen') !== ['onderhoud']) { throw new RuntimeException('Fixed terms were not applied.'); }
+    $fixed->set('onderwerpen',['renovatie'])->save();
+    DraftWriter::create($dir,['url'=>$fixedUrl]+$next,$nextPlan+$fixedPlan,$actor->id());
+    if (Entry::find($fixed->id())->get('onderwerpen') !== ['renovatie']) { throw new RuntimeException('Delivery replaced editorial terms.'); }
     $journal = $dir.'/'.hash('sha256',json_encode([$example->locale(),$delivery['url']],JSON_THROW_ON_ERROR));
     $pending = json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR);
     $pending['pending'] = [$next['site_id'],$next['url_id'],$next['id'],$next['content_item_version_id'],$next['source_sha256']];
@@ -81,6 +88,7 @@ try {
     echo "Interrupted update recovery preserved a conflicting edit and recognized an already-applied write.\n";
     echo "Native draft creation, mapped fields, omissions, sibling preservation, URL ownership, guest visibility and replay passed\n";
 } finally {
+    if (isset($fixed) && $fixed && !$fixed->published() && $fixed->slug() === $slug.'-fixed') { $fixed->delete(); }
     if (isset($source) && $source->id() && Entry::find($source->id()) && $source->slug() === $slug.'-example') { $source->delete(); }
     if (isset($frozen) && $frozen && !$frozen->published() && $frozen->slug() === $slug.'-frozen') { $frozen->delete(); }
     if (isset($omitted) && $omitted && !$omitted->published() && $omitted->slug() === $slug.'-omit') { $omitted->delete(); }

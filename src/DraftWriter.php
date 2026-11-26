@@ -194,7 +194,10 @@ final class DraftWriter
                     || $existing->collectionHandle() !== $collection || !$actor->can('edit',$existing)) {
                     throw new RuntimeException('The retained draft requires review.');
                 }
-                if (empty($record['committed'])) { self::store($path,$record + ['committed'=>true]); }
+                if (empty($record['committed'])) {
+                    self::verifyFixedValues($existing,$record);
+                    self::store($path,$record + ['committed'=>true]);
+                }
                 $updated = $record['updated'] ?? false;
                 if ($updated) {
                     $plan['values'] = MarkdownBlocks::updatedValues($plan,$existing->data()->all(),$record);
@@ -205,12 +208,26 @@ final class DraftWriter
             }
             if (!empty($record['committed'])) { throw new RuntimeException('The previously saved native draft was removed.'); }
             if (Entry::findByUri($candidate->uri(),$locale)) { throw new RuntimeException('The destination URL is already in use.'); }
+            foreach ($plan['fixed_terms'] ?? [] as $handle=>$ids) {
+                $data[$handle] = NativeField::fixedTermValue($fields->get($handle),$locale,$actor,$ids);
+                $candidate->set($handle,$data[$handle]);
+                $record['fixed_values'][$handle] = $data[$handle];
+            }
             $candidate->blueprint()->fields()->addValues(['slug'=>$slug,'published'=>$publish]+$data)
                 ->validator()->withReplacements(['collection'=>$collection,'site'=>$locale])->validate();
             $candidate->id($record['id']);
+            if (!empty($record['fixed_values'])) { self::store($path,$record); }
             if (!$candidate->save()) { throw new RuntimeException('Statamic could not save this draft.'); }
+            if (!empty($record['fixed_values'])) { self::verifyFixedValues(Entry::find($record['id']),$record); }
             self::store($path,$record + ['committed'=>true]);
             return $candidate->id();
         } finally { flock($lock,LOCK_UN); fclose($lock); }
+    }
+
+    private static function verifyFixedValues($entry,array $record): void
+    {
+        foreach ($record['fixed_values'] ?? [] as $handle=>$value) {
+            if ($entry?->get($handle) !== $value) { throw new RuntimeException('Statamic did not retain the selected terms.'); }
+        }
     }
 }

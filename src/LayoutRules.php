@@ -27,8 +27,9 @@ final class LayoutRules
 
     private static function textPurposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
-        if ($valueType === 'terms') {
-            return ['unmapped'=>'Keep example terms'] + ($optional ? ['omit'=>'Omit terms from new entries'] : []);
+        if (in_array($valueType,['terms','fixed_terms'],true)) {
+            return ['unmapped'=>'Keep example terms'] + ($optional ? ['omit'=>'Omit terms from new entries'] : [])
+                + ($valueType === 'fixed_terms' ? ['fixed_terms'=>'Choose terms for new entries'] : []);
         }
         if ($valueType === 'url') {
             return ['unmapped'=>'Keep existing content'] + ($optional ? ['omit'=>'Omit this field from new pages'] : [])
@@ -58,7 +59,7 @@ final class LayoutRules
         if (!$layout['revision'] || trim($name) === '' || mb_strlen($name) > 200) {
             throw new InvalidArgumentException('Choose a saved layout and a template name.');
         }
-        $destinations = $hints = $targets = $omissions = [];
+        $destinations = $hints = $targets = $omissions = $fixed = [];
         $rules = $layout['fields'];
         ksort($rules, SORT_STRING);
         foreach ($rules as $handle => $rule) {
@@ -71,6 +72,7 @@ final class LayoutRules
             if (!isset($roles[$purpose])) {
                 throw new InvalidArgumentException('Review the saved purpose for ' . $handle);
             }
+            if ($purpose === 'fixed_terms') { $fixed[$handle] = $rule['terms']; continue; }
             if ($purpose === 'omit') {
                 $omissions[] = $handle;
                 continue;
@@ -92,7 +94,7 @@ final class LayoutRules
         if (strlen(json_encode($template, JSON_THROW_ON_ERROR)) > 262144) {
             throw new InvalidArgumentException('This layout exceeds the posting-service template size limit.');
         }
-        return ['revision'=>$layout['revision'], 'template'=>$template, 'targets'=>$targets, 'omissions'=>$omissions];
+        return ['revision'=>$layout['revision'], 'template'=>$template, 'targets'=>$targets, 'omissions'=>$omissions] + ($fixed ? ['fixed_terms'=>$fixed] : []);
     }
 
     /** A scope is a native design and locale/store binding supplied by the CMS. */
@@ -187,6 +189,13 @@ final class LayoutRules
                         continue;
                     }
                     $rule = ['purpose' => $purpose, 'instructions' => $purpose === 'omit' ? '' : trim($instructions)];
+                    if ($purpose === 'fixed_terms') {
+                        $ids = $change['terms'] ?? null;
+                        if (!is_array($ids) || !array_is_list($ids) || !$ids || count($ids) !== count(array_filter($ids,'is_string'))
+                            || count($ids) !== count(array_unique($ids))) { throw new InvalidArgumentException('Choose existing terms for this field.'); }
+                        $next[$handle] = ['purpose'=>$purpose,'instructions'=>'','terms'=>$ids];
+                        continue;
+                    }
                     $required = $change['required'] ?? ($next[$handle]['required'] ?? false);
                     if (!is_bool($required)) { throw new InvalidArgumentException('Invalid supplied-value requirement.'); }
                     if ($purpose !== 'omit' && $required && $available[$handle]) { $rule['required'] = true; }

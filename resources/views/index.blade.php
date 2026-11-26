@@ -87,6 +87,7 @@
               <div data-repair-list></div>
             </details>
             <label>What type of content should go in this field?<select name="purpose"></select></label>
+            <label hidden>Terms for new entries<select multiple data-fixed-terms></select></label>
             <label hidden>Name this custom purpose<input type="text" name="customPurpose" maxlength="160"></label>
             <label data-require-label hidden><input type="checkbox" data-require-value> Require a supplied value for this field</label>
             <details data-guidance><summary>Extra Field Context</summary><label>Field guidance<textarea name="instructions" maxlength="1000"></textarea></label></details>

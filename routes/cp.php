@@ -101,14 +101,31 @@ Route::post('nova/rules', function (Request $request) {
             $projection = \InSpace\NovaStatamic\Connection::layout($directory,$key,$scope,$data['field'],
                 ['operation'=>'project','name'=>$entry->title]+$request->all(),$available,$valueTypes);
             if ((string)$projection['revision'] !== $request->input('revision')) { throw new RuntimeException('Reload the newer saved layout.'); }
+            foreach ($projection['fixed_terms'] ?? [] as $handle=>$ids) {
+                NativeField::fixedTermValue($editable->get($handle),$entry->locale(),auth()->user(),$ids);
+            }
             $projection['example'] = \InSpace\NovaStatamic\DraftWriter::captureExample($entry);
             return response()->json(\InSpace\NovaStatamic\Connection::syncLayout($directory,$key,$scope,$projection));
         }
+        $changes = match ($request->input('operation')) {
+            'save' => [$data['field']=>$request->all()],
+            'saveLayout' => json_decode((string)$request->input('changes','{}'),true),
+            default => [],
+        };
+        foreach (is_array($changes) ? $changes : [] as $handle=>$change) {
+            if (($change['purpose'] ?? null) === 'fixed_terms') {
+                NativeField::fixedTermValue($editable->get($handle),$entry->locale(),auth()->user(),is_array($change['terms'] ?? null) ? $change['terms'] : []);
+            }
+        }
         $layout = \InSpace\NovaStatamic\Connection::layout($directory,$key,$scope,$data['field'],$request->all(),$available,$valueTypes);
+        $termOptions = [];
         $samples = [];
         foreach ($editable->keys() as $handle) {
             $value = $entry->get($handle);
-            if ($valueTypes[$handle] === 'terms') {
+            if (in_array($valueTypes[$handle],['terms','fixed_terms'],true)) {
+                if ($valueTypes[$handle] === 'fixed_terms') {
+                    $termOptions[$handle] = NativeField::termOptions($editable->get($handle),$entry->locale(),auth()->user());
+                }
                 $terms = $entry->augmentedValue($handle)->value();
                 if ($terms instanceof \Statamic\Contracts\Query\Builder) { $terms = $terms->get(); }
                 foreach (is_iterable($terms) ? $terms : [$terms] as $term) {
@@ -123,7 +140,7 @@ Route::post('nova/rules', function (Request $request) {
             }
             if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
         }
-        return response()->json($layout + ['previewValues'=>$samples+array_filter($blocks,fn ($value)=>$value !== ''),'blockLabels'=>$labels]);
+        return response()->json($layout + ['previewValues'=>$samples+array_filter($blocks,fn ($value)=>$value !== ''),'blockLabels'=>$labels,'termOptions'=>$termOptions]);
     } catch (InvalidArgumentException|RuntimeException $error) {
         return response()->json(['error'=>$error->getMessage()],422);
     }
