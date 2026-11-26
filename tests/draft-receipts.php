@@ -103,7 +103,33 @@ try {
         throw new RuntimeException('Published entry, final receipt or guest page differs from delivery.');
     }
     echo "Opt-in publication verified on the anonymous storefront with a final URL receipt and idempotent replay.\n";
+    $guide = Entry::find('128173cd-78e6-4a45-bf9a-000000000009');
+    $source = $guide->get('content');
+    $blocks = \InSpace\NovaStatamic\MarkdownBlocks::discover('content',$source);
+    $mixed = "## Kop\r\n\r\n~~~\r\n## Code\r\n~~~\r\n\r\n> Geciteerd\r\n\r\nEen *nadruk* blijft staan.";
+    if (array_keys(\InSpace\NovaStatamic\MarkdownBlocks::discover('content',$mixed)) !== ['content:heading:h2:1']) {
+        throw new RuntimeException('Offered a Markdown block that cannot be rewritten losslessly.');
+    }
+    $expanded = \InSpace\NovaStatamic\MarkdownBlocks::expand(['example'=>['content'=>$mixed],'values'=>['content:heading:h2:1'=>'Nieuwe kop'],'omit_on_create'=>[]]);
+    if ($expanded['values']['content'] !== str_replace('## Kop','## Nieuwe kop',$mixed)) { throw new RuntimeException('Changed unrelated Markdown source bytes.'); }
+    if ($blocks['content:heading:h2:1']['text'] !== 'Lokale dienstverlening') { throw new RuntimeException('Missing example Markdown heading.'); }
+    $markdownAuthority = ['scope'=>[$guide->locale(),'inspectiegids','gids',$guide->id()],
+        'example'=>\InSpace\NovaStatamic\DraftWriter::captureExample($guide),'targets'=>['heading'=>'content:heading:h2:1'],
+        'omissions'=>['content:paragraph:p:1']]+$authority;
+    file_put_contents($folder.'/'.$template.'-2.json',json_encode($markdownAuthority,JSON_THROW_ON_ERROR));
+    $guideDelivery = ['id'=>'00000000-0000-4000-8000-000000000089','url'=>'http://localhost:18752/inspectiegids/'.$slug,
+        'configuration'=>['revision'=>2]+$publish['configuration'],'content'=>['heading'=>'Inspectie & advies [lokaal]']]+$publish;
+    $guideBytes = json_encode($guideDelivery,JSON_THROW_ON_ERROR);
+    $guideId = \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$guideBytes,$actor->id(),$attempt,'"'.hash('sha256',$guideBytes).'"',true);
+    $guideEntry = Entry::find($guideId);
+    $body = file_get_contents('http://127.0.0.1'.$guideEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    if (!str_contains($body,'<h2>Inspectie &amp; advies [lokaal]</h2>') || str_contains($body,'De inspecteur bekijkt')
+        || !str_contains($body,'<h2>Voorbereiding</h2>') || !str_contains($body,'Houd het inspectiepunt vrij.')
+        || Entry::find($guide->id())->get('content') !== $source) { throw new RuntimeException('Markdown publication changed the wrong block.'); }
+    echo "Stored Markdown heading mapping and paragraph omission verified on the public page.\n";
 } finally {
+    $guideEntry = Entry::findByUri('/inspectiegids/'.$slug,$example->locale());
+    if ($guideEntry && $guideEntry->slug() === $slug) { $guideEntry->delete(); }
     $publicEntry = Entry::findByUri('/werkgebieden/'.$slug.'-public',$example->locale());
     if ($publicEntry && $publicEntry->slug() === $slug.'-public') { $publicEntry->delete(); }
     proc_terminate($service);

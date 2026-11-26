@@ -1,0 +1,9 @@
+title: Inspectiegids
+tabs:
+  main:
+    sections:
+      - fields:
+          - handle: title
+            field: { type: text, display: Titel }
+          - handle: content
+            field: { type: markdown, display: Gidstekst }

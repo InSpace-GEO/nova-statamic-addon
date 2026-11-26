@@ -6,6 +6,7 @@
     "php": "^8.3",
     "ext-sodium": "*",
     "ext-curl": "*",
+    "league/commonmark": "^2.0",
     "statamic/cms": "^6.0"
   },
   "autoload": {

@@ -38,14 +38,26 @@ Route::post('nova/rules', function (Request $request) {
     $data = $request->validate(['entry' => 'required|string', 'field' => 'required|string']);
     $entry = Entry::find($data['entry']);
     abort_unless($entry && auth()->user()->can('edit', $entry), 403);
-    $field = $entry->blueprint()->fields()->all()->get($data['field']);
-    abort_unless($field && NativeField::valueType($field), 422);
     $editable = $entry->blueprint()->fields()->all()->filter(fn ($f) => NativeField::valueType($f));
     $valueTypes = $editable->mapWithKeys(fn ($f) => [$f->handle()=>NativeField::valueType($f)])->all();
     $available = $editable
         ->mapWithKeys(fn ($f) => [$f->handle() => !collect((array)$f->get('validate', []))
             ->flatMap(fn ($rule) => explode('|', (string)$rule))->contains(fn ($rule) => str_starts_with($rule, 'required'))])->all();
     try {
+        $blocks = $labels = [];
+        foreach ($entry->blueprint()->fields()->all() as $field) {
+            if ($field->type() !== 'markdown' || !is_string($source = $entry->get($field->handle()))) { continue; }
+            foreach (\InSpace\NovaStatamic\MarkdownBlocks::discover($field->handle(),$source) as $key=>$block) {
+                $blocks[$key] = $block['text'];
+                $labels[$key] = $field->display().' · '.strtoupper($block['tag']).' · '.mb_strimwidth($block['text'],0,64,'…');
+                $available[$key] = true;
+                $valueTypes[$key] = 'text';
+            }
+        }
+        if ($request->input('operation') === 'read' && !isset($available[$data['field']])) {
+            $data['field'] = array_key_first($available);
+        }
+        if (!isset($available[$data['field']])) { throw new InvalidArgumentException('Choose an entry with a supported destination field.'); }
         if ($request->input('operation') === 'sync') {
             abort_unless(auth()->user()?->isSuper(), 403);
             $scope = [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()];
@@ -59,14 +71,14 @@ Route::post('nova/rules', function (Request $request) {
         $layout = LayoutRules::handle(storage_path('app/private/nova-layouts'),
             [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()], $data['field'], $request->all(), $available, $valueTypes, true);
         $samples = [];
-        foreach (array_keys($available) as $handle) {
+        foreach ($editable->keys() as $handle) {
             $value = $entry->get($handle);
             if ($valueTypes[$handle] === 'url' && is_string($value) && $value !== '') {
                 $value = (string)$entry->augmentedValue($handle)->value();
             }
             if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
         }
-        return response()->json($layout + ['previewValues'=>$samples]);
+        return response()->json($layout + ['previewValues'=>$samples+$blocks,'blockLabels'=>$labels]);
     } catch (InvalidArgumentException|RuntimeException $error) {
         return response()->json(['error'=>$error->getMessage()],422);
     }

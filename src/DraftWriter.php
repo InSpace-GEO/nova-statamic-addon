@@ -69,6 +69,9 @@ final class DraftWriter
         foreach (array_keys($plan['values'] + array_fill_keys($plan['omit_on_create'],true)) as $handle) {
             $field = $fields->get($handle);
             $type = $field ? NativeField::valueType($field) : null;
+            if (in_array($handle,$plan['markdown_fields'] ?? [],true)) {
+                $type = $field?->type() === 'markdown' ? 'text' : null;
+            }
             $writing = array_key_exists($handle,$plan['values']);
             $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
             if (!$type || in_array($handle,['slug','id','blueprint','template','layout','origin','author','published'],true)

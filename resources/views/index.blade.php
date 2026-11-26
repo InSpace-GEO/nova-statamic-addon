@@ -50,7 +50,7 @@
 @endphp
 <section class="nova-editor">
   <header class="nova-head"><h2>{{ $collection->title() }} · {{ $blueprint->title() }}</h2></header>
-  @if ($editable->isNotEmpty())
+  @if ($editable->isNotEmpty() || $fields->contains(fn ($field) => $field->type() === 'markdown'))
     <form method="post" data-nova-preview class="nova-workspace" data-rule-url="{{ cp_route('nova.rules') }}">
       @csrf
       <div class="nova-controls">

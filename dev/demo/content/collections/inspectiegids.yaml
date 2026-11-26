@@ -1,0 +1,4 @@
+title: Inspectiegids
+route: '/inspectiegids/{slug}'
+template: demo-inspectiegids
+layout: demo-layout

@@ -338,6 +338,7 @@ function setupRules(form) {
       ticket++;
       active = identity;
       model = edits.get(identity);
+      updateBlockOptions(model.blockLabels);
       form.dispatchEvent(new CustomEvent('nova-preview-values', {detail:model.previewValues}));
       renderField();
       renderSeo();
@@ -353,6 +354,7 @@ function setupRules(form) {
     active = identity;
     const previous = edits.get(identity);
     const data = new FormData(form);
+    if (!field.value) data.set('field','__discover');
     data.set('operation', operation === 'reload' ? 'read' : operation);
     data.set('contentType', type.value);
     if (operation === 'saveLayout') {
@@ -402,11 +404,13 @@ function setupRules(form) {
           if (source) next.changes[handle] = {purpose:source, instructions:''};
         }
       }
+      next.blockLabels = result.blockLabels || {};
       if (seq !== ticket && operation === 'read') return;
       edits.set(identity, next);
       updateLeaveWarning();
       if (active !== identity) return;
       model = next;
+      updateBlockOptions(model.blockLabels);
       form.dispatchEvent(new CustomEvent('nova-preview-values', {detail:model.previewValues}));
       renderField();
       renderSeo();
@@ -429,7 +433,17 @@ function setupRules(form) {
   required.onchange = purpose.onchange = edit;
   label.oninput = instructions.oninput = edit;
   field.addEventListener('change', renderField);
-  entry.addEventListener('change', () => { model = null; search.value = ''; filter.value = ''; renderOverview(); load(); });
+  function updateBlockOptions(labels = {}) {
+    const selected = field.value;
+    for (const option of [...field.options]) if (option.dataset.markdownBlock) option.remove();
+    for (const [key,label] of Object.entries(labels)) {
+      const option = new Option(label,key);
+      option.dataset.markdownBlock = 'true';
+      field.add(option);
+    }
+    if (Object.hasOwn(labels,selected)) field.value = selected;
+  }
+  entry.addEventListener('change', () => { model = null; updateBlockOptions(); search.value = ''; filter.value = ''; renderOverview(); load(); });
   form.addEventListener('nova-rules-open', () => load());
   save.onclick = () => load('saveLayout');
   const sync = form.querySelector('[data-sync-layout]');
@@ -504,8 +518,10 @@ function setup(form) {
   function targets(region) {
     const byHandle = new Map();
     if (!region) return byHandle;
+    const selectable = new Set([...field.options].map(option => option.value));
     for (const node of region.querySelectorAll('[data-nova-field]')) {
       const handle = node.dataset.novaField;
+      if (!selectable.has(handle)) continue;
       if (!byHandle.has(handle)) byHandle.set(handle, []);
       byHandle.get(handle).push(node);
     }
@@ -527,10 +543,13 @@ function setup(form) {
       owners.set(text, owners.has(text) ? null : handle);
     }
     for (const node of region.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,summary')) {
-      if (node.closest('[data-nova-field],nav,footer,[hidden],[aria-hidden="true"]') ||
+      if (node.closest('nav,footer,[hidden],[aria-hidden="true"]') ||
           node.querySelector('[data-nova-field],p,li,blockquote') || (node.checkVisibility ? !node.checkVisibility({visibilityProperty:true}) : !node.getClientRects().length)) continue;
       const handle = owners.get(normalize(node.textContent));
       if (!handle || marked.has(handle)) continue;
+      if (handle.includes(':') && handle.split(':')[2] !== node.localName) continue;
+      const container = node.closest('[data-nova-field]');
+      if (container && container.dataset.novaField !== handle.split(':')[0]) continue;
       if (!byHandle.has(handle)) byHandle.set(handle, []);
       byHandle.get(handle).push(node);
     }
@@ -556,7 +575,7 @@ function setup(form) {
         event.preventDefault();
         const marker = event.target.closest('[data-nova-field]');
         const candidates = [...targets(region)].filter(([handle,nodes]) =>
-          nodes.length === 1 && (marker ? nodes[0] === marker : nodes[0].contains(event.target)));
+          nodes.length === 1 && (marker && !handle.includes(':') ? nodes[0] === marker : nodes[0].contains(event.target)));
         if (candidates.length !== 1) {
           status.textContent = 'This part of the template has no unique entry field. Choose a destination from the field list.';
           return;

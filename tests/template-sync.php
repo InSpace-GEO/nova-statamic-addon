@@ -105,6 +105,21 @@ try {
     file_put_contents($file,json_encode($state));
     try { Connection::syncLayout($dir,$key,$replacement,$newProjection); throw new LogicException('An outside edit was accepted'); }
     catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'remote template changed')); }
+    $heading = 'content:heading:h2:1';
+    $paragraph = 'content:paragraph:p:1';
+    $available = [$heading=>true,$paragraph=>true];
+    $changes = [$heading=>['purpose'=>'faq_question'],$paragraph=>['purpose'=>'omit']];
+    $input = ['operation'=>'saveLayout','revision'=>'0','changes'=>json_encode($changes),'contentType'=>'category'];
+    LayoutRules::handle("$dir/layouts",$scope,$heading,$input,$available);
+    $markdown = LayoutRules::handle("$dir/layouts",$scope,$heading,['operation'=>'project','name'=>'Inspectiegids']+$input,$available);
+    $markdown['example'] = ['content'=>"## Lokale dienstverlening\n\nDe inspecteur bekijkt de leiding."];
+    // The HTTP fixture models one remote template per site. Start a fresh site for this layout.
+    file_put_contents($file,json_encode(['settings'=>['revision'=>1,'defaults'=>[],'routes'=>[]],'template'=>null]));
+    Connection::handle("$dir/markdown-site",$key,$credentials);
+    $registered = Connection::syncLayout("$dir/markdown-site",$key,$scope,$markdown);
+    $fieldId = array_search($heading,$markdown['targets'],true);
+    checked(is_string($fieldId) && $markdown['omissions'] === [$paragraph]);
+    checked($registered['template_revision'] === 1 && $markdown['template']['definition']['fields'][0]['id'] === $fieldId);
     echo "Template creation, default routing, repeat sync, updates, frozen revisions and conflict checks passed\n";
 } finally {
     proc_terminate($server);
