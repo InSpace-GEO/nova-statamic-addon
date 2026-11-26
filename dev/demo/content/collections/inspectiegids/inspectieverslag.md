@@ -16,4 +16,7 @@ report_body:
       - { type: text, text: 'Advies: ' }
       - { type: text, text: Controleer de aansluiting, marks: [{ type: italic }] }
       - { type: text, text: '.' }
+  - type: paragraph
+    content:
+      - { type: text, text: Lees de inspectiegids, marks: [{ type: link, attrs: { href: '/inspectiegids/inspectie-aan-huis', target: '_blank' } }, { type: italic }] }
 ---

@@ -274,35 +274,53 @@ try {
     echo "Replicator updates followed reordered native IDs, preserved editorial fields and resumed after a missing, duplicate or disabled block was repaired.\n";
     $report = Entry::find('128173cd-78e6-4a45-bf9a-000000000011');
     $original = $report->get('report_body');
+    $linkKey = 'report_body:bard_paragraph:p:3:url';
+    $split = $original[3];
+    $split['content'][] = ['text'=>' vervolg']+$split['content'][0];
+    $splitFields = \InSpace\NovaStatamic\BardFields::discover('body',[$split]);
+    if (count($splitFields) !== 2 || array_filter($splitFields,fn ($field) => isset($field['mark']))) {
+        throw new RuntimeException('Offered a partial URL for a link spanning two formatted runs.');
+    }
+    $linkPlan = ['values'=>[],'example'=>['report_body'=>$original],'omit_on_create'=>[$linkKey]];
+    $withoutLink = \InSpace\NovaStatamic\BardFields::expand($linkPlan)['values']['report_body'];
+    $plain = $original;
+    array_shift($plain[3]['content'][0]['marks']);
+    if ($withoutLink !== $plain) { throw new RuntimeException('Omitting a Bard link changed its text or styling.'); }
     $bardAuthority = ['scope'=>[$report->locale(),'inspectiegids','verslag',$report->id()],
         'example'=>\InSpace\NovaStatamic\DraftWriter::captureExample($report),
         'targets'=>['heading'=>'report_body:bard_heading:h2:1','advice'=>'report_body:bard_paragraph:p:2:run:2'],
         'omissions'=>['report_body:bard_paragraph:p:1']]+$authority;
     $bardAuthority['template']['definition']['fields'][] = ['id'=>'advice']+$field;
+    $bardAuthority['targets']['guide'] = $linkKey;
+    $bardAuthority['template']['definition']['fields'][] = ['id'=>'guide','value_type'=>'url']+$field;
     file_put_contents($folder.'/'.$template.'-4.json',json_encode($bardAuthority,JSON_THROW_ON_ERROR));
     $bardDelivery = ['id'=>'00000000-0000-4000-8000-000000000091','url'=>$guideDelivery['url'].'-bard',
         'configuration'=>['revision'=>4,'fields'=>$bardAuthority['template']['definition']['fields']]+$publish['configuration'],
-        'content'=>['heading'=>'Controle & advies','advice'=>'Plan een inspectie']]+$publish;
+        'content'=>['heading'=>'Controle & advies','advice'=>'Plan een inspectie','guide'=>'https://example.test/gids']]+$publish;
     $bytes = json_encode($bardDelivery,JSON_THROW_ON_ERROR);
     $reportId = \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,$actor->id(),$attempt,'"'.hash('sha256',$bytes).'"',true);
     $publishedReport = Entry::find($reportId);
-    $expected = [$original[0],$original[2]];
+    $expected = [$original[0],$original[2],$original[3]];
+    $expected[2]['content'][0]['marks'][0]['attrs']['href'] = 'https://example.test/gids';
     $expected[0]['content'][0]['text'] = 'Controle & advies';
     $expected[1]['content'][1]['text'] = 'Plan een inspectie';
     $guest = file_get_contents('http://127.0.0.1'.$publishedReport->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
     if ($publishedReport->get('report_body') !== $expected || Entry::find($report->id())->get('report_body') !== $original
         || !str_contains($guest,'<strong>Controle &amp; advies</strong>') || !str_contains($guest,'Advies: <em>Plan een inspectie</em>.')
-        || str_contains($guest,'Deze toelichting vervalt.')) { throw new RuntimeException('Bard publication or inline formatting mismatch.'); }
+        || !str_contains($guest,'href="https://example.test/gids"') || str_contains($guest,'Deze toelichting vervalt.')) { throw new RuntimeException('Bard publication or inline formatting mismatch.'); }
     echo "Published a Bard heading and italic text run, retained their marks, and omitted an adjacent paragraph.\n";
     $expected[1]['content'][0]['text'] = 'Redactioneel advies: ';
     $expected[1]['content'][1]['marks'] = [['type'=>'bold']];
+    $expected[2]['content'][0]['text'] = 'Bijgewerkte gids';
+    $expected[2]['content'][0]['marks'] = array_reverse($expected[2]['content'][0]['marks']);
     $expected[] = $original[1];
     $publishedReport->set('report_body',$expected)->save();
     $version = ['id'=>'00000000-0000-4000-8000-000000000097','version_number'=>2,'content_item_version_id'=>'102',
-        'source_sha256'=>str_repeat('c',64),'content'=>['heading'=>'Tweede verslag','advice'=>'Bel voor advies']]+$bardDelivery;
+        'source_sha256'=>str_repeat('c',64),'content'=>['heading'=>'Tweede verslag','advice'=>'Bel voor advies','guide'=>'https://example.test/nieuw']]+$bardDelivery;
     if ($applyVersion($version) !== $reportId) { throw new RuntimeException('Bard update used another entry.'); }
     $expected[0]['content'][0]['text'] = 'Tweede verslag';
     $expected[1]['content'][1]['text'] = 'Bel voor advies';
+    $expected[2]['content'][0]['marks'][1]['attrs']['href'] = 'https://example.test/nieuw';
     $publishedReport = Entry::find($reportId);
     $guest = file_get_contents('http://127.0.0.1'.$publishedReport->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
     if ($publishedReport->get('report_body') !== $expected || !str_contains($guest,'Redactioneel advies: <strong>Bel voor advies</strong>.')
@@ -310,10 +328,12 @@ try {
         throw new RuntimeException('Bard update lost formatting, siblings or editorial content.');
     }
     $third = ['id'=>'00000000-0000-4000-8000-000000000098','version_number'=>3,'content_item_version_id'=>'103',
-        'content'=>['heading'=>'Derde verslag','advice'=>'Neem contact op']]+$version;
+        'content'=>['heading'=>'Derde verslag','advice'=>'Neem contact op','guide'=>'https://example.test/laatste']]+$version;
     $drift = $expected;
     $drift[1]['content'][1]['text'] = 'Door de redactie gewijzigd';
-    foreach ([$drift,[$original[1],...$expected],[...$expected,$expected[0]]] as $conflict) {
+    $editedLink = $expected;
+    $editedLink[2]['content'][0]['marks'][1]['attrs']['href'] = '/redactie';
+    foreach ([$drift,$editedLink,[$original[1],...$expected],[...$expected,$expected[0]]] as $conflict) {
         $publishedReport->set('report_body',$conflict)->save();
         try { $applyVersion($third); throw new LogicException('Overwrote changed, moved or ambiguous Bard text.'); }
         catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'mapped Bard text moved or changed')) { throw $e; } }

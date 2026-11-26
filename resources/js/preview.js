@@ -709,6 +709,11 @@ function setup(form) {
         const marker = event.target.closest('[data-nova-field]');
         const candidates = [...targets(region)].filter(([handle,nodes]) =>
           nodes.length === 1 && (marker && !handle.includes(':') ? nodes[0] === marker : nodes[0].contains(event.target)));
+        if (candidates.length === 2) {
+          const url = candidates.find(([handle]) => handle.endsWith(':url') && handle.includes(':bard_'));
+          const label = url && candidates.find(([handle]) => handle === url[0].slice(0,-4));
+          if (label) candidates.splice(candidates.indexOf(field.value === label[0] ? url : label),1);
+        }
         if (candidates.length !== 1) {
           status.textContent = 'This part of the template has no unique entry field. Choose a destination from the field list.';
           return;

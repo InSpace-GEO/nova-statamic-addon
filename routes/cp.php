@@ -50,7 +50,7 @@ Route::post('nova/rules', function (Request $request) {
                     $blocks[$key] = $child['text'];
                     $labels[$key] = $field->display().' · '.$child['label'];
                     $available[$key] = true;
-                    $valueTypes[$key] = 'text';
+                    $valueTypes[$key] = isset($child['mark']) ? 'url' : 'text';
                 }
             }
             if ($field->type() === 'replicator') {

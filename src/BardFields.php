@@ -5,6 +5,17 @@ use RuntimeException;
 
 final class BardFields
 {
+    private static function linkMark(array $child): ?int
+    {
+        $found = null;
+        foreach ($child['marks'] ?? [] as $index=>$mark) {
+            if (($mark['type'] ?? '') !== 'link') { continue; }
+            if ($found !== null || !is_int($index)) { return null; }
+            $found = $index;
+        }
+        return $found;
+    }
+
     public static function discover(string $parent,array $nodes): array
     {
         $fields = $counts = [];
@@ -25,6 +36,17 @@ final class BardFields
                 $id = $whole ? $key : $key.':run:'.($run+1);
                 $label = strtoupper($tag).' '.$number.($whole ? '' : ' · Text '.($run+1));
                 $fields[$id] = ['node'=>$index,'run'=>$run,'whole'=>$whole,'text'=>$text,'label'=>$label.' · '.mb_strimwidth(trim($text),0,60,'…')];
+                $mark = self::linkMark($child);
+                $href = $child['marks'][$mark]['attrs']['href'] ?? null;
+                if ($mark === null || !is_string($href) || !(NativeField::validUrl($href)
+                    || (str_starts_with($href,'/') && !str_starts_with($href,'//') && !preg_match('~[\x00-\x20\x7f{}<>"\x5c]~',$href)))) { continue; }
+                // Adjacent runs with one link can render as one anchor with mixed formatting.
+                foreach ([$run-1,$run+1] as $neighbor) {
+                    $other = $content[$neighbor] ?? [];
+                    if (($other['marks'][self::linkMark($other)]['attrs']['href'] ?? null) === $href) { continue 2; }
+                }
+                $fields[$id.':url'] = ['node'=>$index,'run'=>$run,'mark'=>$mark,'text'=>$href,
+                    'label'=>'Link URL · '.mb_strimwidth(trim($text),0,60,'…')];
             }
         }
         return $fields;
@@ -50,7 +72,20 @@ final class BardFields
                 if (!$dest) { throw new RuntimeException('The captured Bard text is missing.'); }
                 $node = $dest['node'];
                 $run = $dest['run'];
-                if ($value === null && $dest['whole']) {
+                if (isset($dest['mark'])) {
+                    $label = substr($key,0,-4);
+                    if (array_key_exists($label,$changes) && ($changes[$label] === null || $changes[$label] === '')) {
+                        if ($value !== null) { throw new RuntimeException('A mapped Bard URL needs its link text.'); }
+                        continue;
+                    }
+                    if ($value === null) {
+                        array_splice($nodes[$node]['content'][$run]['marks'],$dest['mark'],1);
+                    } elseif (!NativeField::validUrl($value)) {
+                        throw new RuntimeException('Invalid URL for a Bard link.');
+                    } else {
+                        $nodes[$node]['content'][$run]['marks'][$dest['mark']]['attrs']['href'] = $value;
+                    }
+                } elseif ($value === null && $dest['whole']) {
                     unset($nodes[$node]);
                 } elseif ($value === null || $value === '') {
                     unset($nodes[$node]['content'][$run]);
@@ -96,26 +131,35 @@ final class BardFields
             $applied = isset($record['pending']) && ($record['pending_bard'][$parent] ?? null) === $digest;
             $unchanged = $applied || ($record['bard_digests'][$parent] ?? null) === $digest;
             $matches = [];
-            foreach ($unchanged ? [] : self::discover($parent,$nodes) as $id=>$field) {
+            $currentFields = [];
+            foreach (self::discover($parent,$nodes) as $id=>$field) {
                 $tag = explode(':',$id)[2];
+                $kind = isset($field['mark']) ? 'url' : 'text';
+                $currentFields[$tag][$field['node']][$field['run']][$kind] = $field;
                 $hash = hash('sha256',$field['text']);
-                $matches[$tag][$hash] = ($matches[$tag][$hash] ?? 0) + 1;
+                $matches[$tag][$kind][$hash] = ($matches[$tag][$kind][$hash] ?? 0) + 1;
             }
             foreach ($changes as $key=>$change) {
                 $target = $record['bard_targets'][$parent][$key] ?? null;
                 if (!$target || $target['source'] !== $change['source'] || $change['value'] === '') {
                     throw new RuntimeException('The Bard target is unavailable or cannot retain an empty text run.');
                 }
-                $node = $current[$parent][$target['node']] ?? [];
-                $run = $node['content'][$target['run']] ?? [];
-                $tag = ($node['type'] ?? null) === 'heading' ? 'h'.($node['attrs']['level'] ?? 1)
-                    : (($node['type'] ?? null) === 'paragraph' ? 'p' : '');
-                if ($tag !== explode(':',$key)[2] || ($run['type'] ?? null) !== 'text' || !is_string($run['text'] ?? null)
-                    || (!$unchanged && ($matches[$tag][hash('sha256',$run['text'])] ?? 0) !== 1)
-                    || (hash('sha256',$run['text']) !== $target['hash'] && !($applied && $run['text'] === $change['value']))) {
+                $tag = explode(':',$key)[2];
+                $kind = str_ends_with($key,':url') ? 'url' : 'text';
+                $field = $currentFields[$tag][$target['node']][$target['run']][$kind] ?? null;
+                if (!$field && $unchanged && $kind === 'text') {
+                    $run = $current[$parent][$target['node']]['content'][$target['run']] ?? [];
+                    if (($run['type'] ?? null) === 'text' && is_string($run['text'] ?? null)) { $field = $run; }
+                }
+                if (!$field || (!$unchanged && $matches[$tag][$kind][hash('sha256',$field['text'])] !== 1)
+                    || (hash('sha256',$field['text']) !== $target['hash'] && !($applied && $field['text'] === $change['value']))) {
                     throw new RuntimeException('The mapped Bard text moved or changed and requires review.');
                 }
-                $nodes[$target['node']]['content'][$target['run']]['text'] = $change['value'];
+                if ($kind === 'url') {
+                    $nodes[$target['node']]['content'][$target['run']]['marks'][$field['mark']]['attrs']['href'] = $change['value'];
+                } else {
+                    $nodes[$target['node']]['content'][$target['run']]['text'] = $change['value'];
+                }
             }
             $values[$parent] = $nodes;
         }
