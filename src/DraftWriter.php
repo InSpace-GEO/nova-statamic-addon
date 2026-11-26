@@ -23,9 +23,10 @@ final class DraftWriter
     }
 
     /** Save a verified snapshot to its owned native entry. */
-    public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false, ?bool &$updated = null, bool $allowLiveUpdates = false): string
+    public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false, ?bool &$updated = null, bool $allowLiveUpdates = false, ?array &$expectedValues = null): string
     {
         $updated = false;
+        $expectedValues = $plan['values'];
         foreach (['client_id','domain_id','url_id','content_item_id','content_item_version_id'] as $identity) {
             if (!DeliveryPage::decimalId($delivery[$identity] ?? null)) { throw new RuntimeException('Missing native delivery source identity.'); }
         }
@@ -110,6 +111,10 @@ final class DraftWriter
             } else {
                 if (Entry::findByUri($candidate->uri(),$locale)) { throw new RuntimeException('The destination URL is already in use.'); }
                 $record = ['id'=>(string)Str::uuid(),'identity'=>$identity,'owner'=>$owner,'version'=>$delivery['version_number']];
+                if (!empty($plan['bard_targets'])) { $record['bard_targets'] = $plan['bard_targets']; }
+                foreach ($plan['bard_fields'] ?? [] as $parent) {
+                    $record['bard_digests'][$parent] = hash('sha256',json_encode($plan['values'][$parent],JSON_THROW_ON_ERROR));
+                }
                 self::store($path,$record);
             }
             $existing = Entry::find($record['id']);
@@ -135,9 +140,10 @@ final class DraftWriter
                     || (($publish || $existing->published()) && !$actor->can('publish',$existing))) {
                     throw new RuntimeException('The native update target or posting permission changed.');
                 }
-                if (!empty($plan['markdown_fields']) || !empty($plan['bard_fields'])) {
+                if (!empty($plan['markdown_fields'])) {
                     throw new RuntimeException('Updating structured fields requires an existing-entry mapping.');
                 }
+                $plan['values'] = BardFields::updatedValues($plan,$existing->data()->all(),$record);
                 $plan['values'] = ReplicatorFields::updatedValues($plan,$existing->data()->all(),$observed);
                 $changes = array_filter($plan['values'],fn ($value,$handle) => $existing->get($handle) !== $value,ARRAY_FILTER_USE_BOTH);
                 if ($changes || $existing->published() !== $publish) {
@@ -152,6 +158,9 @@ final class DraftWriter
                     if (!isset($record['pending'])) {
                         $record['pending'] = $identity;
                         $record['before'] = $before;
+                        foreach ($plan['bard_updates'] ?? [] as $parent=>$updates) {
+                            $record['pending_bard'][$parent] = hash('sha256',json_encode($plan['values'][$parent],JSON_THROW_ON_ERROR));
+                        }
                         self::store($path,$record);
                     }
                     if (!$existing->save()) { throw new RuntimeException('Statamic could not update this entry.'); }
@@ -163,12 +172,17 @@ final class DraftWriter
                 foreach ($plan['values'] as $handle=>$value) {
                     if ($saved->get($handle) !== $value) { throw new RuntimeException('Cannot verify the updated field.'); }
                 }
-                unset($record['pending'],$record['before']);
+                unset($record['pending'],$record['before'],$record['pending_bard']);
+                foreach ($plan['bard_updates'] ?? [] as $parent=>$changes) {
+                    $record['bard_digests'][$parent] = hash('sha256',json_encode($plan['values'][$parent],JSON_THROW_ON_ERROR));
+                    foreach ($changes as $key=>$change) { $record['bard_targets'][$parent][$key]['hash'] = hash('sha256',$change['value']); }
+                }
                 $record['identity'] = $identity;
                 $record['version'] = $delivery['version_number'];
                 $record['updated'] = true;
                 self::store($path,$record);
                 $updated = true;
+                $expectedValues = $plan['values'];
                 return $existing->id();
             }
             if ($existing) {
@@ -178,6 +192,10 @@ final class DraftWriter
                 }
                 if (empty($record['committed'])) { self::store($path,$record + ['committed'=>true]); }
                 $updated = $record['updated'] ?? false;
+                if ($updated) {
+                    $plan['values'] = BardFields::updatedValues($plan,$existing->data()->all(),$record);
+                    $expectedValues = ReplicatorFields::updatedValues($plan,$existing->data()->all());
+                }
                 return $existing->id();
             }
             if (!empty($record['committed'])) { throw new RuntimeException('The previously saved native draft was removed.'); }

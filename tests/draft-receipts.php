@@ -247,6 +247,49 @@ try {
         || !str_contains($guest,'<strong>Controle &amp; advies</strong>') || !str_contains($guest,'Advies: <em>Plan een inspectie</em>.')
         || str_contains($guest,'Deze toelichting vervalt.')) { throw new RuntimeException('Bard publication or inline formatting mismatch.'); }
     echo "Published a Bard heading and italic text run, retained their marks, and omitted an adjacent paragraph.\n";
+    $expected[1]['content'][0]['text'] = 'Redactioneel advies: ';
+    $expected[1]['content'][1]['marks'] = [['type'=>'bold']];
+    $expected[] = $original[1];
+    $publishedReport->set('report_body',$expected)->save();
+    $version = ['id'=>'00000000-0000-4000-8000-000000000097','version_number'=>2,'content_item_version_id'=>'102',
+        'source_sha256'=>str_repeat('c',64),'content'=>['heading'=>'Tweede verslag','advice'=>'Bel voor advies']]+$bardDelivery;
+    if ($applyVersion($version) !== $reportId) { throw new RuntimeException('Bard update used another entry.'); }
+    $expected[0]['content'][0]['text'] = 'Tweede verslag';
+    $expected[1]['content'][1]['text'] = 'Bel voor advies';
+    $publishedReport = Entry::find($reportId);
+    $guest = file_get_contents('http://127.0.0.1'.$publishedReport->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    if ($publishedReport->get('report_body') !== $expected || !str_contains($guest,'Redactioneel advies: <strong>Bel voor advies</strong>.')
+        || !str_contains($guest,'Deze toelichting vervalt.') || $applyVersion($version) !== $reportId) {
+        throw new RuntimeException('Bard update lost formatting, siblings or editorial content.');
+    }
+    $third = ['id'=>'00000000-0000-4000-8000-000000000098','version_number'=>3,'content_item_version_id'=>'103',
+        'content'=>['heading'=>'Derde verslag','advice'=>'Neem contact op']]+$version;
+    $drift = $expected;
+    $drift[1]['content'][1]['text'] = 'Door de redactie gewijzigd';
+    foreach ([$drift,[$original[1],...$expected],[...$expected,$expected[0]]] as $conflict) {
+        $publishedReport->set('report_body',$conflict)->save();
+        try { $applyVersion($third); throw new LogicException('Overwrote changed, moved or ambiguous Bard text.'); }
+        catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'mapped Bard text moved or changed')) { throw $e; } }
+        $publishedReport = Entry::find($reportId);
+        if ($publishedReport->get('report_body') !== $conflict) { throw new RuntimeException('Rejected Bard update partially wrote the heading.'); }
+    }
+    $publishedReport->set('report_body',$expected)->save();
+    $journal = $dir.'/drafts/'.hash('sha256',json_encode([$report->locale(),$third['url']],JSON_THROW_ON_ERROR));
+    $before = json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR);
+    if ($applyVersion($third) !== $reportId || Entry::find($reportId)->get('report_body')[1]['content'][1]['text'] !== 'Neem contact op') {
+        throw new RuntimeException('Bard update could not resume after the editorial conflict was resolved.');
+    }
+    // Crash between the native save and the final version checkpoint.
+    $before['pending'] = [$site,$third['url_id'],$third['id'],$third['content_item_version_id'],$third['source_sha256']];
+    $before['before'] = hash('sha256',json_encode([true,['report_body'=>$expected]],JSON_THROW_ON_ERROR));
+    $before['pending_bard']['report_body'] = hash('sha256',json_encode(Entry::find($reportId)->get('report_body'),JSON_THROW_ON_ERROR));
+    file_put_contents($journal,json_encode($before,JSON_THROW_ON_ERROR));
+    $thirdPlan = \InSpace\NovaStatamic\DeliveryPlan::resolve($dir,$origin,$site,$third);
+    if (\InSpace\NovaStatamic\DraftWriter::create($dir.'/drafts',$third,$thirdPlan,$actor->id(),true,$updated,true) !== $reportId ||
+        isset(json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR)['pending'])) {
+        throw new RuntimeException('Failed to recognize an already-written Bard update.');
+    }
+    echo "Later Bard versions preserved current formatting and restored paragraphs, and rejected conflicting edits before writing.\n";
 } finally {
     $reportEntry = Entry::findByUri('/inspectiegids/'.$slug.'-bard',$example->locale());
     if ($reportEntry && $reportEntry->slug() === $slug.'-bard') { $reportEntry->delete(); }

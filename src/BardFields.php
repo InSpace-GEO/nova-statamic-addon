@@ -43,6 +43,7 @@ final class BardFields
             $nodes = $plan['example'][$parent] ?? null;
             if (!is_array($nodes)) { throw new RuntimeException('The captured Bard document is unavailable.'); }
             $fields = self::discover($parent,$nodes);
+            $source = hash('sha256',json_encode($nodes,JSON_THROW_ON_ERROR));
             $changedRuns = [];
             foreach ($changes as $key=>$value) {
                 $dest = $fields[$key] ?? null;
@@ -57,6 +58,21 @@ final class BardFields
                 } else {
                     $nodes[$node]['content'][$run]['text'] = $value;
                 }
+                if ($value !== null) {
+                    $plan['bard_updates'][$parent][$key] = ['source'=>$source,'value'=>$value];
+                }
+            }
+            $positions = array_flip(array_keys($nodes));
+            $runPositions = [];
+            foreach ($plan['bard_updates'][$parent] ?? [] as $key=>$update) {
+                if ($update['value'] === '') { continue; }
+                $field = $fields[$key];
+                $index = $field['node'];
+                $runPositions[$index] ??= array_flip(array_keys($nodes[$index]['content']));
+                $plan['bard_targets'][$parent][$key] = [
+                    'source'=>$source,'node'=>$positions[$index],'run'=>$runPositions[$index][$field['run']],
+                    'hash'=>hash('sha256',$update['value']),
+                ];
             }
             foreach (array_keys($changedRuns) as $node) { $nodes[$node]['content'] = array_values($nodes[$node]['content']); }
             $plan['values'][$parent] = array_values($nodes);
@@ -64,5 +80,45 @@ final class BardFields
             $plan['omit_on_create'] = array_values(array_diff($plan['omit_on_create'],array_keys($changes)));
         }
         return $plan;
+    }
+
+    /** Address the previously written native run and leave surrounding nodes and inline marks as authored. */
+    public static function updatedValues(array $plan,array $current,array $record): array
+    {
+        $values = $plan['values'];
+        foreach ($plan['bard_fields'] ?? [] as $parent) {
+            unset($values[$parent]);
+            $changes = $plan['bard_updates'][$parent] ?? [];
+            if (!$changes) { continue; }
+            $nodes = $current[$parent] ?? null;
+            if (!is_array($nodes)) { throw new RuntimeException('The destination Bard document is unavailable.'); }
+            $digest = hash('sha256',json_encode($nodes,JSON_THROW_ON_ERROR));
+            $applied = isset($record['pending']) && ($record['pending_bard'][$parent] ?? null) === $digest;
+            $unchanged = $applied || ($record['bard_digests'][$parent] ?? null) === $digest;
+            $matches = [];
+            foreach ($unchanged ? [] : self::discover($parent,$nodes) as $id=>$field) {
+                $tag = explode(':',$id)[2];
+                $hash = hash('sha256',$field['text']);
+                $matches[$tag][$hash] = ($matches[$tag][$hash] ?? 0) + 1;
+            }
+            foreach ($changes as $key=>$change) {
+                $target = $record['bard_targets'][$parent][$key] ?? null;
+                if (!$target || $target['source'] !== $change['source'] || $change['value'] === '') {
+                    throw new RuntimeException('The Bard target is unavailable or cannot retain an empty text run.');
+                }
+                $node = $current[$parent][$target['node']] ?? [];
+                $run = $node['content'][$target['run']] ?? [];
+                $tag = ($node['type'] ?? null) === 'heading' ? 'h'.($node['attrs']['level'] ?? 1)
+                    : (($node['type'] ?? null) === 'paragraph' ? 'p' : '');
+                if ($tag !== explode(':',$key)[2] || ($run['type'] ?? null) !== 'text' || !is_string($run['text'] ?? null)
+                    || (!$unchanged && ($matches[$tag][hash('sha256',$run['text'])] ?? 0) !== 1)
+                    || (hash('sha256',$run['text']) !== $target['hash'] && !($applied && $run['text'] === $change['value']))) {
+                    throw new RuntimeException('The mapped Bard text moved or changed and requires review.');
+                }
+                $nodes[$target['node']]['content'][$target['run']]['text'] = $change['value'];
+            }
+            $values[$parent] = $nodes;
+        }
+        return $values;
     }
 }

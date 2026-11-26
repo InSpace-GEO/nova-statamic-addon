@@ -43,7 +43,7 @@ final class DraftDelivery
             self::store($path,$job);
         }
         if ($job['phase'] === 'received') {
-            $id = DraftWriter::create($directory.'/drafts',$snapshot,$plan,$actor,$allowPublish,$updated,$allowPublish && ($connection['allow_live_updates'] ?? false));
+            $id = DraftWriter::create($directory.'/drafts',$snapshot,$plan,$actor,$allowPublish,$updated,$allowPublish && ($connection['allow_live_updates'] ?? false),$expected);
             $draft = Entry::find($id);
             if ($updated && $draft) {
                 $state = $draft->published() ? 'publish' : 'draft';
@@ -53,7 +53,6 @@ final class DraftDelivery
                 || rtrim($draft->absoluteUrl(),'/') !== rtrim($snapshot['url'],'/')) {
                 throw new RuntimeException('Cannot verify the saved draft URL and status.');
             }
-            $expected = $updated ? ReplicatorFields::updatedValues($plan,$draft->data()->all()) : $plan['values'];
             foreach ($expected as $handle=>$value) {
                 if ($draft->get($handle) !== $value) { throw new RuntimeException('Cannot verify the saved mapped fields.'); }
             }
