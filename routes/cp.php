@@ -100,11 +100,16 @@ Route::post('nova/rules', function (Request $request) {
         $directory = storage_path('app/private/nova-connection');
         $key = (string)config('app.key');
         $scope = [$entry->locale(), $entry->collectionHandle(), $entry->blueprint()->handle(), $entry->id()];
+        $route = \InSpace\NovaStatamic\TemplateSync::collectionRoute($entry);
         if ($request->input('operation') === 'sync') {
             abort_unless(auth()->user()?->isSuper(), 403);
             $projection = \InSpace\NovaStatamic\Connection::layout($directory,$key,$scope,$data['field'],
                 ['operation'=>'project','name'=>$entry->title]+$request->all(),$available,$valueTypes,$templateLabels);
             if ((string)$projection['revision'] !== $request->input('revision')) { throw new RuntimeException('Reload the newer saved layout.'); }
+            if ($request->has('syncPrefix')) {
+                if (!$route || $route['path_prefix'] !== $request->input('syncPrefix')) { throw new RuntimeException('The collection URL changed. Reload the layout before synchronizing.'); }
+                $projection['route'] = $route;
+            }
             foreach ($projection['fixed_terms'] ?? [] as $handle=>$ids) {
                 NativeField::fixedTermValue($editable->get($handle),$entry->locale(),auth()->user(),$ids);
             }
@@ -144,7 +149,7 @@ Route::post('nova/rules', function (Request $request) {
             }
             if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
         }
-        return response()->json($layout + ['previewValues'=>$samples+array_filter($blocks,fn ($value)=>$value !== ''),'blockLabels'=>$labels,'termOptions'=>$termOptions]);
+        return response()->json($layout + ['previewValues'=>$samples+array_filter($blocks,fn ($value)=>$value !== ''),'blockLabels'=>$labels,'termOptions'=>$termOptions,'collectionPrefix'=>$route['path_prefix'] ?? null]);
     } catch (InvalidArgumentException|RuntimeException $error) {
         return response()->json(['error'=>$error->getMessage()],422);
     }

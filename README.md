@@ -38,6 +38,8 @@ The editor follows the WordPress plugin’s static-layout workflow. Choose the N
 
 Configure multiple fields before choosing **Save layout**. One save commits the field purposes, custom-purpose guidance and SEO selections together as a local revision. **Keep existing content** removes a field binding. **Omit this field from new pages** records a separate omission for an optional destination. Under **SEO metadata**, select the destination for NOVA's SEO title or meta description. New layouts preselect recognized native SEO fields. Previously saved layouts retain their selections. After saving a scalar layout, choose **Sync as content type default** to register its V3 template with posting-service and select it for that content type. This action requires configuration privileges and a site token with template-write access. A conflicting default or remote edit requires review. The plugin retains a local field map for each confirmed remote revision. Sites using NOVA-managed content templates use a separate service contract.
 
+For flat collections with a fixed URL prefix followed by `{slug}`, choose **Sync for /werkgebieden/** (or the prefix shown for your collection) to use a different layout for that path. The content-type default continues to handle other paths. The editor checks the current site's route against the example entry and flags a conflicting assignment before changing it.
+
 Run `docker compose exec -T web php /extension/tests/layout-rules.php` to verify revision, field, content type and locale isolation.
 
 ## Local development site

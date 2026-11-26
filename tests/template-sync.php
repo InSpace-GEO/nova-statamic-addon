@@ -174,6 +174,24 @@ try {
             checked($e->getMessage() === sprintf('Invalid value for "%s" in template revision %d. Expected url.',$revision === 2 ? $stepLink : $labels[$stepLink],$revision));
         }
     }
+    $defaults = ['service'=>$other];
+    $existing = ['page_type'=>'service','path_prefix'=>'/another/','template_id'=>$other];
+    $seed = ['settings'=>['revision'=>7,'defaults'=>$defaults,'routes'=>[$existing]],'template'=>null];
+    file_put_contents($file,json_encode($seed));
+    $root = $dir.'/section-site';
+    Connection::handle($root,$key,$credentials);
+    $section = ['route'=>['path_prefix'=>'/nl/werkgebieden/','installation_path'=>'/nl/']]+$projection;
+    $syncSection = fn () => Connection::syncLayout($root,$key,$scope,$section);
+    $registered = $syncSection();
+    $saved = json_decode(file_get_contents($file),true);
+    checked($saved['settings']['defaults'] === $defaults && $saved['settings']['routes'] === [
+        $existing,$section['route']+['page_type'=>'service','template_id'=>$registered['template_id']]]);
+    checked($syncSection() === $registered && json_decode(file_get_contents($file),true) === $saved);
+    $saved['settings']['routes'][1]['template_id'] = $other;
+    file_put_contents($file,json_encode($saved));
+    try { $syncSection(); throw new LogicException('A competing route was overwritten'); }
+    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'owns this collection URL')); }
+    checked(json_decode(file_get_contents($file),true) === $saved);
     echo "Template creation, default routing, repeat sync, updates, frozen revisions and conflict checks passed\n";
 } finally {
     proc_terminate($server);

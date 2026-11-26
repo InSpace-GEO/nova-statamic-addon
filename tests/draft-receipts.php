@@ -11,6 +11,9 @@ if (!$example || rtrim($example->absoluteUrl(),'/') !== 'http://localhost:18752/
     throw new RuntimeException('This test requires the local Werkgebieden fixture.');
 }
 $actor = User::findByEmail('editor@example.test');
+if (\InSpace\NovaStatamic\TemplateSync::collectionRoute($example) !== ['path_prefix'=>'/werkgebieden/','installation_path'=>'/']) {
+    throw new RuntimeException('The local collection and its example did not resolve to the expected URL prefix.');
+}
 $dir = sys_get_temp_dir().'/nova-draft-'.bin2hex(random_bytes(10));
 $slug = 'nova-test-'.bin2hex(random_bytes(6));
 $delivery = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0000-4000-8000-000000000002',
