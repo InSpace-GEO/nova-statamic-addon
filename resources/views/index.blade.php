@@ -94,6 +94,11 @@
   </div>
   <div class="nova-viewport"><iframe title="Selected page preview" sandbox="allow-same-origin"></iframe></div>
   <p class="nova-status" role="status"></p>
+  <div class="nova-preview-key" aria-label="Preview outlines">
+    <span class="nova-key-available">Available</span><span class="nova-key-mapped">Mapped</span>
+    <span class="nova-key-omit">Omitted</span><span class="nova-key-selected">Selected</span>
+    <span class="nova-key-mixed" data-preview-mixed hidden>Mapped and omitted fields</span>
+  </div>
 </div>
     </form>
   @else
