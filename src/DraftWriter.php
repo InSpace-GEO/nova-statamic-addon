@@ -151,7 +151,7 @@ final class DraftWriter
             if ($record !== null) {
                 if (isset($record['owner']) && $record['owner'] !== $owner) { throw new RuntimeException('This URL belongs to another source.'); }
             } else {
-                if (Entry::findByUri($candidate->uri(),$locale)) { throw new RuntimeException('The destination URL is already in use.'); }
+                if (Entry::findByUri($candidate->uri(),$locale)) { throw new DestinationOccupied('The destination URL is already in use.'); }
                 $record = ['id'=>(string)Str::uuid(),'identity'=>$identity,'owner'=>$owner,'version'=>$delivery['version_number']];
                 if ($dated) { $record['entry_date'] = $date; }
                 if (!empty($plan['bard_targets'])) { $record['bard_targets'] = $plan['bard_targets']; }

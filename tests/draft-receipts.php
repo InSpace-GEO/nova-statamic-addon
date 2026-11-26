@@ -465,6 +465,22 @@ try {
         throw new RuntimeException('Bard table update overwrote an adjacent editorial change.');
     }
     echo "Bard table publication retained the empty spanning header and updated the formatted measurement.\n";
+    $collision = ['id'=>'00000000-0000-4000-8000-0000000000cf','url'=>$example->absoluteUrl()]+$publish;
+    $historyFile = $dir.'/history';
+    $offset = count(json_decode(file_get_contents($historyFile),true,flags:JSON_THROW_ON_ERROR));
+    touch($historyFile.'.lose-failure-ack');
+    try { $applyVersion($collision); throw new LogicException('Accepted lost failure acknowledgment.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'HTTP 503')) { throw $e; } }
+    for ($pass=0;$pass<2;$pass++) {
+        try { $applyVersion($collision); throw new LogicException('Returned a native ID for an occupied URL.'); }
+        catch (\InSpace\NovaStatamic\ReportedPublicationFailure $e) {}
+    }
+    $events = array_slice(json_decode(file_get_contents($historyFile),true,flags:JSON_THROW_ON_ERROR),$offset);
+    if (array_column($events,'kind') !== ['received_complete','publication_failed','publication_failed']
+        || $events[1] !== $events[2] || $events[1]['reason'] !== 'destination_url_occupied' || isset($events[1]['publication'])) {
+        throw new RuntimeException('The collision did not retain its failure receipt across retries.');
+    }
+    echo "An occupied destination reported one stable failure event and replayed its acknowledgment.\n";
 } finally {
     $entry = Entry::findByUri('/inspectiegids/'.$slug.'-tabel',$example->locale());
     if ($entry && $entry->slug() === $slug.'-tabel') { $entry->delete(); }
