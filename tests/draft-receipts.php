@@ -481,7 +481,63 @@ try {
         throw new RuntimeException('The collision did not retain its failure receipt across retries.');
     }
     echo "An occupied destination reported one stable failure event and replayed its acknowledgment.\n";
+    $storage = $dir.'/http-storage';
+    $private = $storage.'/app/private/nova-connection';
+    foreach (['framework/views','framework/cache/data','framework/sessions','logs'] as $path) {
+        mkdir($storage.'/'.$path,0700,true);
+    }
+    $webSecret = bin2hex(random_bytes(32));
+    \InSpace\NovaStatamic\Connection::handle($private,(string)config('app.key'),$settings+[
+        'token'=>'local-receipt-test','webhook_secret'=>$webSecret]);
+    $webFolder = $private.'/templates/'.basename($folder);
+    mkdir($webFolder,0700,true);
+    copy($folder.'/'.$template.'-1.json',$webFolder.'/'.$template.'-1.json');
+    $webDelivery = ['id'=>'00000000-0000-4000-8000-0000000000ed','url'=>$delivery['url'].'-http']+$delivery;
+    file_put_contents($dir.'/history.snapshot',json_encode($webDelivery,JSON_THROW_ON_ERROR));
+    $offset = count(json_decode(file_get_contents($historyFile),true,flags:JSON_THROW_ON_ERROR));
+    $socket = stream_socket_server('tcp://127.0.0.1:0');
+    $address = stream_socket_get_name($socket,false);
+    fclose($socket);
+    $web = proc_open([PHP_BINARY,'-d','variables_order=EGPCS','-S',$address,'-t','/app/public','/app/public/index.php'],
+        [1=>['file',$dir.'/web.log','a'],2=>['file',$dir.'/web.log','a']],$pipes,'/app',['LARAVEL_STORAGE_PATH'=>$storage]+getenv());
+    try {
+        for ($i=0;$i<100;$i++) {
+            if ($probe=@stream_socket_client('tcp://'.$address)) { fclose($probe); break; }
+            usleep(20000);
+        }
+        $body = json_encode(['event'=>'content.ready','content_id'=>'13','site'=>$site,'version'=>1],JSON_THROW_ON_ERROR);
+        $timestamp = time();
+        $signature = hash_hmac('sha256',$timestamp.'.'.$body,$webSecret);
+        $request = curl_init('http://'.$address.'/nova/posting/ready');
+        curl_setopt_array($request,[CURLOPT_POSTFIELDS=>$body,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>30,
+            CURLOPT_HTTPHEADER=>['Content-Type: application/json','Host: localhost:18752','X-Nova-Timestamp: '.$timestamp,'X-Nova-Signature: sha256='.$signature]]);
+        $response = curl_exec($request);
+        if (curl_getinfo($request,CURLINFO_RESPONSE_CODE) !== 202 || empty(json_decode((string)$response,true)['wake_accepted'])) {
+            throw new RuntimeException('Statamic did not acknowledge the signed HTTP notification (HTTP '.curl_getinfo($request,CURLINFO_RESPONSE_CODE).').');
+        }
+        $wake = \InSpace\NovaStatamic\ReadyWake::path($private,$origin,$site);
+        for ($i=0;$i<200 && \InSpace\NovaStatamic\ReadyWake::pending($wake);$i++) { usleep(100000); }
+        $events = array_slice(json_decode(file_get_contents($historyFile),true,flags:JSON_THROW_ON_ERROR),$offset);
+        if (array_column($events,'kind') !== ['received_complete','publication_succeeded']
+            || array_unique(array_column($events,'delivery_id')) !== [$webDelivery['id']]
+            || \InSpace\NovaStatamic\ReadyWake::pending($wake)) {
+            throw new RuntimeException('The signed HTTP notification did not finish the draft and receipt.');
+        }
+        $file = base_path('content/collections/werkgebieden/'.$slug.'-http.md');
+        $data = \Statamic\Facades\YAML::file($file)->parse();
+        if ($data['id'] !== $events[1]['publication']['native']['id'] || $data['published'] !== false
+            || $data['body_heading'] !== 'Lokale inspectie') {
+            throw new RuntimeException('The receipt did not match the mapped Statamic draft on disk.');
+        }
+        echo "Statamic acknowledged a signed HTTP notification and fetched, wrote and reported the mapped draft.\n";
+    } finally {
+        proc_terminate($web);
+        proc_close($web);
+    }
 } finally {
+    // The HTTP worker used an independent Stache cache, so the parent may not see this draft.
+    $webFile = base_path('content/collections/werkgebieden/'.$slug.'-http.md');
+    if (is_file($webFile) && \Statamic\Facades\YAML::file($webFile)->parse()['published'] === false) { unlink($webFile); }
     $entry = Entry::findByUri('/inspectiegids/'.$slug.'-tabel',$example->locale());
     if ($entry && $entry->slug() === $slug.'-tabel') { $entry->delete(); }
     $entry = Entry::findByUri('/inspectiegids/'.$slug.'-lijst',$example->locale());
