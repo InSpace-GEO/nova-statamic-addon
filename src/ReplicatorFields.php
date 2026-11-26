@@ -51,12 +51,18 @@ final class ReplicatorFields
             $field = $fields->get($parent);
             if ($field?->type() !== 'replicator' || !is_array($rows)) { throw new RuntimeException('The synchronized Replicator field is unavailable.'); }
             $destinations = self::discover($field,$rows);
+            $ids = array_count_values(array_filter(array_column($rows,'id'),'is_string'));
             foreach ($changes as $key=>$value) {
                 $dest = $destinations[$key] ?? null;
                 if (!$dest || ($value === null && !$dest['optional'])) { throw new RuntimeException('The repeated field changed or cannot be omitted.'); }
                 if ($value === null) { unset($rows[$dest['index']][$dest['handle']]); continue; }
                 $expected = in_array($key,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
                 if ($dest['type'] !== $expected) { throw new RuntimeException('The repeated field type changed after sync.'); }
+                $row = $rows[$dest['index']];
+                $plan['replicator_updates'][$parent][] = [
+                    'id'=>is_string($row['id'] ?? null) && $ids[$row['id']] === 1 ? $row['id'] : null,
+                    'set'=>$row['type'],'handle'=>$dest['handle'],'value'=>$value,
+                ];
                 $rows[$dest['index']][$dest['handle']] = $value;
             }
             $plan['values'][$parent] = $rows;
@@ -64,5 +70,38 @@ final class ReplicatorFields
         }
         $plan['omit_on_create'] = array_values(array_filter($plan['omit_on_create'],fn ($key)=>!str_contains($key,':set:')));
         return $plan;
+    }
+
+    /** Apply mapped children to current native rows. Create-only omissions have no effect here. */
+    public static function updatedValues(array $plan,array $current,?array &$observed = null): array
+    {
+        $values = $plan['values'];
+        $observed = array_intersect_key($current,$values);
+        foreach ($plan['replicator_fields'] ?? [] as $parent) {
+            unset($values[$parent],$observed[$parent]);
+            $updates = $plan['replicator_updates'][$parent] ?? [];
+            if (!$updates) { continue; }
+            $rows = $current[$parent] ?? null;
+            if (!is_array($rows)) { throw new RuntimeException('The destination Replicator document is unavailable.'); }
+            $indices = [];
+            foreach ($rows as $index=>$row) {
+                if (is_string($row['id'] ?? null)) { $indices[$row['id']][] = $index; }
+            }
+            foreach ($updates as $update) {
+                $id = $update['id'];
+                if (!is_string($id) || $id === '' || count($indices[$id] ?? []) !== 1) {
+                    throw new RuntimeException('The mapped Replicator block has no unique native ID.');
+                }
+                $index = $indices[$id][0];
+                if (($rows[$index]['type'] ?? null) !== $update['set'] || ($rows[$index]['enabled'] ?? true) === false) {
+                    throw new RuntimeException('The mapped Replicator block changed type or is disabled.');
+                }
+                // Recovery checks just the addressed leaf, so an unrelated editorial move can survive a retry.
+                $observed[$parent][$id][$update['handle']] = array_intersect_key($rows[$index],[$update['handle']=>true]);
+                $rows[$index][$update['handle']] = $update['value'];
+            }
+            $values[$parent] = $rows;
+        }
+        return $values;
     }
 }

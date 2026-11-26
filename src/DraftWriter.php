@@ -135,12 +135,13 @@ final class DraftWriter
                     || (($publish || $existing->published()) && !$actor->can('publish',$existing))) {
                     throw new RuntimeException('The native update target or posting permission changed.');
                 }
-                if (!empty($plan['markdown_fields']) || !empty($plan['replicator_fields']) || !empty($plan['bard_fields'])) {
+                if (!empty($plan['markdown_fields']) || !empty($plan['bard_fields'])) {
                     throw new RuntimeException('Updating structured fields requires an existing-entry mapping.');
                 }
+                $plan['values'] = ReplicatorFields::updatedValues($plan,$existing->data()->all(),$observed);
                 $changes = array_filter($plan['values'],fn ($value,$handle) => $existing->get($handle) !== $value,ARRAY_FILTER_USE_BOTH);
                 if ($changes || $existing->published() !== $publish) {
-                    $before = hash('sha256',json_encode([$existing->published(),array_intersect_key($existing->data()->all(),$plan['values'])],JSON_THROW_ON_ERROR));
+                    $before = hash('sha256',json_encode([$existing->published(),$observed],JSON_THROW_ON_ERROR));
                     if (isset($record['pending']) && $before !== $record['before']) {
                         throw new RuntimeException('Mapped fields changed during update recovery.');
                     }

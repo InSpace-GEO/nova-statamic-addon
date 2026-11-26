@@ -182,6 +182,49 @@ try {
         throw new RuntimeException('Replicator delivery changed the wrong block or lost its published template.');
     }
     echo "Published the second Replicator block with mapped heading and URL, omission and intact sibling.\n";
+    $rows[1]['toelichting'] = 'Redactionele aanvulling';
+    $added = ['id'=>'extrastap','heading'=>'Extra stap']+$rows[0];
+    $reordered = [$rows[1],$added,$rows[0]];
+    $setEntry->set('stappen',$reordered)->save();
+    $revision = ['id'=>'00000000-0000-4000-8000-000000000095','version_number'=>2,'content_item_version_id'=>'102',
+        'source_sha256'=>str_repeat('c',64),'content'=>['heading'=>'Vervolginspectie','url'=>'https://example.org/vervolg']]+$setDelivery;
+    // Reproduce an interruption after the writer reserved the version, before the editor reordered the rows.
+    $journal = $dir.'/drafts/'.hash('sha256',json_encode([$setEntry->locale(),$revision['url']],JSON_THROW_ON_ERROR));
+    $reserved = json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR);
+    $reserved['pending'] = [$site,$revision['url_id'],$revision['id'],$revision['content_item_version_id'],$revision['source_sha256']];
+    $revisionPlan = \InSpace\NovaStatamic\DeliveryPlan::resolve($dir,$origin,$site,$revision);
+    \InSpace\NovaStatamic\ReplicatorFields::updatedValues($revisionPlan,['stappen'=>$rows],$observed);
+    $reserved['before'] = hash('sha256',json_encode([true,$observed],JSON_THROW_ON_ERROR));
+    file_put_contents($journal,json_encode($reserved,JSON_THROW_ON_ERROR));
+    if ($applyVersion($revision) !== $setId || $applyVersion($revision) !== $setId) { throw new RuntimeException('Replicator update changed native identity.'); }
+    $expectedRows = $reordered;
+    $expectedRows[0]['heading'] = 'Vervolginspectie';
+    $expectedRows[0]['verwijzing'] = 'https://example.org/vervolg';
+    $setEntry = Entry::find($setId);
+    $guest = file_get_contents('http://127.0.0.1'.$setEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    if ($setEntry->get('stappen') !== $expectedRows || !str_contains($guest,'<h2>Vervolginspectie</h2>')
+        || !str_contains($guest,'Redactionele aanvulling') || !str_contains($guest,'href="https://example.org/vervolg"')
+        || !str_contains($guest,'<h2>Extra stap</h2>')) { throw new RuntimeException('Updating the reordered Replicator lost editorial content.'); }
+    $next = ['id'=>'00000000-0000-4000-8000-000000000096','version_number'=>3,'content_item_version_id'=>'103',
+        'content'=>['heading'=>'Laatste inspectie','url'=>'https://example.org/laatste']]+$revision;
+    $invalidBlocks = [
+        array_slice($expectedRows,1),
+        [...$expectedRows,$expectedRows[0]],
+        [['enabled'=>false]+$expectedRows[0],$added,$rows[0]],
+        [['type'=>'ander']+$expectedRows[0],$added,$rows[0]],
+    ];
+    foreach ($invalidBlocks as $invalidRows) {
+        $setEntry->set('stappen',$invalidRows)->save();
+        try { $applyVersion($next); throw new LogicException('Updated a missing, ambiguous or disabled block.'); }
+        catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'mapped Replicator block')) { throw $e; } }
+        $setEntry = Entry::find($setId);
+        if ($setEntry->get('stappen') !== $invalidRows) { throw new RuntimeException('Failed Replicator update changed native content.'); }
+    }
+    $setEntry->set('stappen',$expectedRows)->save();
+    if ($applyVersion($next) !== $setId || Entry::find($setId)->get('stappen')[0]['heading'] !== 'Laatste inspectie') {
+        throw new RuntimeException('Could not retry the delivery after restoring the block.');
+    }
+    echo "Replicator updates followed reordered native IDs, preserved editorial fields and resumed after a missing, duplicate or disabled block was repaired.\n";
     $report = Entry::find('128173cd-78e6-4a45-bf9a-000000000011');
     $original = $report->get('report_body');
     $bardAuthority = ['scope'=>[$report->locale(),'inspectiegids','verslag',$report->id()],

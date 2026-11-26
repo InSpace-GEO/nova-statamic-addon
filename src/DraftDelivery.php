@@ -53,7 +53,8 @@ final class DraftDelivery
                 || rtrim($draft->absoluteUrl(),'/') !== rtrim($snapshot['url'],'/')) {
                 throw new RuntimeException('Cannot verify the saved draft URL and status.');
             }
-            foreach ($plan['values'] as $handle=>$value) {
+            $expected = $updated ? ReplicatorFields::updatedValues($plan,$draft->data()->all()) : $plan['values'];
+            foreach ($expected as $handle=>$value) {
                 if ($draft->get($handle) !== $value) { throw new RuntimeException('Cannot verify the saved mapped fields.'); }
             }
             foreach ($updated ? [] : $plan['omit_on_create'] as $handle) {
