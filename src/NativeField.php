@@ -72,6 +72,24 @@ final class NativeField
         };
     }
 
+    public static function characterLimit(Field $field): ?int
+    {
+        if (!in_array($field->type(),['text','textarea'],true)) { return null; }
+        $limit = null;
+        foreach ((array)$field->get('validate',[]) as $group) {
+            // Conditional, numeric and custom rules can change how Laravel interprets max.
+            // Only project rule sets whose string semantics are unambiguous.
+            if (!is_string($group)) { return null; }
+            foreach (explode('|',$group) as $rule) {
+                if (in_array($rule,['required','nullable','string','sometimes','present','filled'],true)) { continue; }
+                if (preg_match('/^min:[0-9]+$/D',$rule)) { continue; }
+                if (!preg_match('/^max:([1-9][0-9]*)$/D',$rule,$match)) { return null; }
+                $limit = min($limit ?? PHP_INT_MAX,(int)$match[1]);
+            }
+        }
+        return $limit !== null && $limit <= 100000 ? $limit : null;
+    }
+
     public static function validUrl(string $value): bool
     {
         $parts = parse_url($value);

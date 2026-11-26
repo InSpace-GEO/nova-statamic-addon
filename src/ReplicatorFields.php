@@ -30,6 +30,7 @@ final class ReplicatorFields
                     $sample = (string)$child->fieldtype()->augment($sample);
                 }
                 $result[$key] = ['index'=>$index,'handle'=>$handle,'type'=>$type,'optional'=>!$child->isRequired(),
+                    'characterLimit'=>$preview ? NativeField::characterLimit($child) : null,
                     'sample'=>is_string($sample) ? $sample : '',
                     'label'=>$parent->display().' · '.($grid ? 'Row' : ($sets[$set]['display'] ?? $set)).' '.$number.' · '.$child->display()];
             }

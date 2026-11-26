@@ -63,7 +63,11 @@ Route::post('nova/rules', function (Request $request) {
         ->mapWithKeys(fn ($f) => [$f->handle() => !($f->type() === 'assets' && (int)$f->get('min_files')) && !collect((array)$f->get('validate', []))
             ->flatMap(fn ($rule) => explode('|', (string)$rule))->contains(fn ($rule) => str_starts_with($rule, 'required'))])->all();
     try {
-        $blocks = $labels = [];
+        $blocks = $labels = $limits = [];
+        foreach ($editable as $field) {
+            $limit = NativeField::characterLimit($field);
+            if ($limit !== null) { $limits[$field->handle()] = $limit; }
+        }
         $templateLabels = $editable->mapWithKeys(fn ($field)=>[$field->handle()=>$field->display()])->all();
         foreach ($entry->blueprint()->fields()->all() as $field) {
             if ($field->type() === 'bard' && is_array($nodes = $entry->get($field->handle()))) {
@@ -81,6 +85,7 @@ Route::post('nova/rules', function (Request $request) {
                     $templateLabels[$key] = $labels[$key] = $child['label'];
                     $available[$key] = $child['optional'];
                     $valueTypes[$key] = $child['type'];
+                    if ($child['characterLimit'] !== null) { $limits[$key] = $child['characterLimit']; }
                 }
             }
             if ($field->type() !== 'markdown' || !is_string($source = $entry->get($field->handle()))) { continue; }
@@ -106,6 +111,10 @@ Route::post('nova/rules', function (Request $request) {
             abort_unless(auth()->user()?->isSuper(), 403);
             $projection = \InSpace\NovaStatamic\Connection::layout($directory,$key,$scope,$data['field'],
                 ['operation'=>'project','name'=>$entry->title]+$request->all(),$available,$valueTypes,$templateLabels);
+            foreach ($projection['template']['definition']['fields'] as $index=>$destination) {
+                $limit = $limits[$projection['targets'][$destination['id']]] ?? null;
+                if ($limit !== null) { $projection['template']['definition']['fields'][$index]['constraints'] = ['max_length'=>$limit]; }
+            }
             if ((string)$projection['revision'] !== $request->input('revision')) { throw new RuntimeException('Reload the newer saved layout.'); }
             if ($request->has('syncPrefix')) {
                 if (!$route || $route['path_prefix'] !== $request->input('syncPrefix')) { throw new RuntimeException('The collection URL changed. Reload the layout before synchronizing.'); }

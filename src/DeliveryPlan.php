@@ -49,6 +49,10 @@ final class DeliveryPlan
             if (!is_string($content[$id]) || ($url ? !NativeField::validUrl($content[$id]) : $field['value_type'] !== 'text')) {
                 throw new RuntimeException(sprintf('Invalid value for "%s" in template revision %d. Expected %s.',$target,$config['revision'],$fields[$id]['value_type']));
             }
+            $limit = $field['constraints']['max_length'] ?? null;
+            if ($limit !== null && mb_strlen($content[$id],'UTF-8') > $limit) {
+                throw new RuntimeException(sprintf('Field "%s" exceeds its %d-character limit in template revision %d.',$target,$limit,$config['revision']));
+            }
             if ($url) { $urlFields[] = $authority['targets'][$id]; }
             $values[$authority['targets'][$id]] = $content[$id];
         }

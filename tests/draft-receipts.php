@@ -10,6 +10,22 @@ $example = Entry::find('128173cd-78e6-4a45-bf9a-000000000005');
 if (!$example || rtrim($example->absoluteUrl(),'/') !== 'http://localhost:18752/werkgebieden/roermond') {
     throw new RuntimeException('This test requires the local Werkgebieden fixture.');
 }
+foreach ([
+    ['text','required|string|max:12',12],['textarea',['nullable','max:18','max:10'],10],
+    ['text',['numeric','max:12'],null],['text',[],null],['text',['exclude_if:draft,true','max:5'],null],
+] as [$type,$rules,$expected]) {
+    $nativeField = new \Statamic\Fields\Field('summary',['type'=>$type,'validate'=>$rules,'character_limit'=>2]);
+    if (\InSpace\NovaStatamic\NativeField::characterLimit($nativeField) !== $expected) {
+        throw new RuntimeException('Reported an incorrect blueprint character limit.');
+    }
+}
+$grid = new \Statamic\Fields\Field('checks',['type'=>'grid','fields'=>[
+    ['handle'=>'summary','field'=>['type'=>'text','validate'=>['required','max:8']]],
+]]);
+$targets = \InSpace\NovaStatamic\ReplicatorFields::discover($grid,[['summary'=>'Example']],true);
+if ($targets['checks:grid:row:1:summary']['characterLimit'] !== 8) {
+    throw new RuntimeException('Grid discovery omitted the nested field limit.');
+}
 $actor = User::findByEmail('editor@example.test');
 if (\InSpace\NovaStatamic\TemplateSync::collectionRoute($example) !== ['path_prefix'=>'/werkgebieden/','installation_path'=>'/']) {
     throw new RuntimeException('The local collection and its example did not resolve to the expected URL prefix.');
