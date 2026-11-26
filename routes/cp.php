@@ -75,7 +75,7 @@ Route::post('nova/rules', function (Request $request) {
                     $valueTypes[$key] = isset($child['mark']) ? 'url' : 'text';
                 }
             }
-            if ($field->type() === 'replicator') {
+            if (in_array($field->type(),['grid','replicator'],true)) {
                 foreach (\InSpace\NovaStatamic\ReplicatorFields::discover($field,(array)$entry->get($field->handle()),true) as $key=>$child) {
                     $blocks[$key] = $child['sample'];
                     $templateLabels[$key] = $labels[$key] = $child['label'];

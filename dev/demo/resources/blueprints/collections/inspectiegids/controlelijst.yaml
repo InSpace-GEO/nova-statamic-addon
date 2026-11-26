@@ -1,0 +1,16 @@
+title: Controlelijst
+tabs:
+  main:
+    sections:
+      - fields:
+          - handle: title
+            field: { type: text, display: Titel }
+          - handle: controles
+            field:
+              type: grid
+              display: Controlepunten
+              fields:
+                - handle: locatie
+                  field: { type: text, display: Locatie, validate: required }
+                - handle: advies
+                  field: { type: textarea, display: Advies }

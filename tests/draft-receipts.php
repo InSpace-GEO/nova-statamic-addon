@@ -293,6 +293,28 @@ try {
         throw new RuntimeException('Could not retry the delivery after restoring the block.');
     }
     echo "Replicator updates followed reordered native IDs, preserved editorial fields and resumed after a missing, duplicate or disabled block was repaired.\n";
+    $grid = Entry::find('128173cd-78e6-4a45-bf9a-000000000012');
+    $gridAuthority = ['scope'=>[$grid->locale(),'inspectiegids','controlelijst',$grid->id()],
+        'example'=>\InSpace\NovaStatamic\DraftWriter::captureExample($grid),'targets'=>['heading'=>'controles:grid:row:2:locatie'],
+        'omissions'=>['controles:grid:row:2:advies']]+$authority;
+    file_put_contents($folder.'/'.$template.'-13.json',json_encode($gridAuthority,JSON_THROW_ON_ERROR));
+    $gridDelivery = ['id'=>'00000000-0000-4000-8000-000000000131','url'=>$guideDelivery['url'].'-grid',
+        'configuration'=>['revision'=>13]+$publish['configuration'],'content'=>['heading'=>'Tuininspectie']]+$publish;
+    $gridId = $applyVersion($gridDelivery);
+    $gridEntry = Entry::find($gridId);
+    $rows = $gridEntry->get('controles');
+    $guest = file_get_contents('http://127.0.0.1'.$gridEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    if ($rows[0] !== $grid->get('controles')[0] || $rows[1] !== ['id'=>'tuin','locatie'=>'Tuininspectie']
+        || !str_contains($guest,'<th scope="row">Tuininspectie</th><td></td>')) { throw new RuntimeException('Grid publication did not preserve its table.'); }
+    $rows[1]['advies'] = 'Nieuw redactioneel advies';
+    $gridEntry->set('controles',array_reverse($rows))->save();
+    $later = ['id'=>'00000000-0000-4000-8000-000000000132','version_number'=>2,'content_item_version_id'=>'102',
+        'source_sha256'=>str_repeat('c',64),'content'=>['heading'=>'Inspectie achtertuin']]+$gridDelivery;
+    $rows[1]['locatie'] = 'Inspectie achtertuin';
+    if ($applyVersion($later) !== $gridId || Entry::find($gridId)->get('controles') !== array_reverse($rows)) {
+        throw new RuntimeException('Grid update lost the native row or an editor change.');
+    }
+    echo "Grid delivery rendered the mapped row, omitted an optional cell and followed its native ID after reordering.\n";
     $report = Entry::find('128173cd-78e6-4a45-bf9a-000000000011');
     $original = $report->get('report_body');
     $linkKey = 'report_body:bard_paragraph:p:3:url';
@@ -379,6 +401,8 @@ try {
     }
     echo "Later Bard versions preserved current formatting and restored paragraphs, and rejected conflicting edits before writing.\n";
 } finally {
+    $gridEntry = Entry::findByUri('/inspectiegids/'.$slug.'-grid',$example->locale());
+    if ($gridEntry && $gridEntry->slug() === $slug.'-grid') { $gridEntry->delete(); }
     $reportEntry = Entry::findByUri('/inspectiegids/'.$slug.'-bard',$example->locale());
     if ($reportEntry && $reportEntry->slug() === $slug.'-bard') { $reportEntry->delete(); }
     $setEntry = Entry::findByUri('/inspectiegids/'.$slug.'-steps',$example->locale());

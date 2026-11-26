@@ -747,7 +747,7 @@ function setup(form) {
       const text = normalize(value);
       owners.set(text, owners.has(text) ? null : handle);
     }
-    const blocks = 'h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,summary';
+    const blocks = 'h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,summary,th,td';
     const inline = 'strong,em,b,i,code,a,span,sub,sup,s,u,mark';
     for (const node of region.querySelectorAll(blocks + ',' + inline)) {
       if (node.closest('nav,footer,[hidden],[aria-hidden="true"]') ||
@@ -757,7 +757,7 @@ function setup(form) {
       const inlineRun = handle.includes(':run:');
       if (node.matches(inline) && (!inlineRun || [...node.children].some(child => normalize(child.textContent) === normalize(node.textContent)))) continue;
       const tag = inlineRun ? node.closest(blocks)?.localName : node.localName;
-      if (handle.includes(':') && !handle.includes(':set:') && handle.split(':')[2] !== tag) continue;
+      if (handle.includes(':') && !/:(set|grid):/.test(handle) && handle.split(':')[2] !== tag) continue;
       const container = node.closest('[data-nova-field]');
       if (container && container.dataset.novaField !== handle.split(':')[0]) continue;
       if (!byHandle.has(handle)) byHandle.set(handle, []);
