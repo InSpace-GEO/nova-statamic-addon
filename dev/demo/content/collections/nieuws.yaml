@@ -1,0 +1,8 @@
+title: Nieuws
+date: true
+date_behavior:
+  past: public
+  future: private
+route: '/nieuws/{year}/{slug}'
+template: demo-nieuws
+layout: demo-layout

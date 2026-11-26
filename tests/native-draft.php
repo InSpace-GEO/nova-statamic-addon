@@ -64,6 +64,27 @@ try {
     $next = ['id'=>'00000000-0000-4000-8000-000000000003','version_number'=>2,
         'content_item_version_id'=>'102','source_sha256'=>str_repeat('f',64)]+$delivery;
     $nextPlan = ['values'=>['body_heading'=>'Vervolginspectie']]+$plan;
+    $article = Entry::find('a2d22097-6fa3-499d-8aeb-36c2db4544d2');
+    if (!$article || $article->uri() !== '/nieuws/2025/inspectiedag') { throw new RuntimeException('Install the dated news fixture.'); }
+    $articlePlan = ['scope'=>[$article->locale(),'nieuws','nieuwsbericht',$article->id()],
+        'example'=>DraftWriter::captureExample($article),'values'=>['title'=>'Gedateerd testbericht'],'omit_on_create'=>[]];
+    $newsUrl = 'http://localhost:18752/nieuws/'.now()->year.'/'.$slug;
+    $newsDelivery = ['url'=>$newsUrl]+$delivery;
+    $news = Entry::find(DraftWriter::create($dir,$newsDelivery,$articlePlan,$actor->id()));
+    if ($news->status() !== 'draft' || !$news->date()->isToday() || $news->absoluteUrl() !== $newsUrl) {
+        throw new RuntimeException('News draft inherited the example date or resolved to a different URL.');
+    }
+    try {
+        \Illuminate\Support\Carbon::setTestNow(now()->addYear());
+        $publishNews = ['publication_status'=>'publish','url'=>$newsUrl]+$next;
+        if (DraftWriter::create($dir,$publishNews,$articlePlan,$actor->id(),true,$updated,true) !== $news->id()
+            || Entry::find($news->id())->status() !== 'published' || Entry::find($news->id())->absoluteUrl() !== $newsUrl) {
+            throw new RuntimeException('Dated publication changed native identity, date route or status.');
+        }
+    } finally { \Illuminate\Support\Carbon::setTestNow(); }
+    $page = file_get_contents('http://127.0.0.1'.$news->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    if (!$page || !str_contains($page,'Gedateerd testbericht')) { throw new RuntimeException('Dated article was not visible at the delivery URL.'); }
+    echo "Dated draft creation, publication in a later year and guest URL passed.\n";
     $fixedPlan = ['fixed_terms'=>['onderwerpen'=>['onderwerpen::onderhoud']]]+$plan;
     $fixedUrl = $delivery['url'].'-fixed';
     $fixed = Entry::find(DraftWriter::create($dir,['url'=>$fixedUrl]+$delivery,$fixedPlan,$actor->id()));
@@ -88,6 +109,7 @@ try {
     echo "Interrupted update recovery preserved a conflicting edit and recognized an already-applied write.\n";
     echo "Native draft creation, mapped fields, omissions, sibling preservation, URL ownership, guest visibility and replay passed\n";
 } finally {
+    if (isset($news) && $news && $news->collectionHandle() === 'nieuws' && $news->slug() === $slug) { $news->delete(); }
     if (isset($fixed) && $fixed && !$fixed->published() && $fixed->slug() === $slug.'-fixed') { $fixed->delete(); }
     if (isset($source) && $source->id() && Entry::find($source->id()) && $source->slug() === $slug.'-example') { $source->delete(); }
     if (isset($frozen) && $frozen && !$frozen->published() && $frozen->slug() === $slug.'-frozen') { $frozen->delete(); }

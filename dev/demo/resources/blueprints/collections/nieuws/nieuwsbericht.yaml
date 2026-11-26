@@ -1,0 +1,13 @@
+title: Nieuwsbericht
+tabs:
+  main:
+    sections:
+      - fields:
+          - handle: title
+            field: { type: text, display: Titel, validate: required }
+          - handle: date
+            field: { type: date, display: Publicatiedatum, validate: required }
+          - handle: intro
+            field: { type: textarea, display: Introductie }
+          - handle: body
+            field: { type: markdown, display: Artikel }

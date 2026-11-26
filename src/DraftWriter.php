@@ -56,21 +56,22 @@ final class DraftWriter
         $language = strtolower(str_replace('_','-',(string)($delivery['language'] ?? '')));
         $siteLanguage = strtolower(str_replace('_','-', $example->site()->locale()));
         if (!in_array($language, [$siteLanguage, strtolower($example->site()->shortLocale())], true)
-            || $example->collection()->structure() || $example->collection()->dated()) {
-            throw new RuntimeException('The entry requires a different site, structure or dated-entry writer.');
+            || $example->collection()->structure()) {
+            throw new RuntimeException('The entry requires a different site or structure writer.');
         }
         $url = $delivery['url'] ?? null;
         if (!is_string($url) || !filter_var($url,FILTER_VALIDATE_URL)) { throw new RuntimeException('A native destination URL is required.'); }
         $slug = basename(rtrim(parse_url($url,PHP_URL_PATH) ?? '', '/'));
         if ($slug === '' || Str::slug($slug) !== $slug) { throw new RuntimeException('Unsupported destination slug.'); }
         $candidate = Entry::make()->collection($collection)->blueprint($blueprint)->locale($locale)->slug($slug)->published($publish);
-        if (rtrim($candidate->absoluteUrl(),'/') !== rtrim($url,'/')) { throw new RuntimeException('The destination does not match this site and collection route.'); }
 
         $data = $example->data()->all();
+        $dated = $candidate->hasDate();
+        if ($dated) { unset($data['date']); }
         $fields = $example->blueprint()->fields()->all();
         foreach (array_keys($plan['values'] + array_fill_keys($plan['omit_on_create'],true)) as $handle) {
             $field = $fields->get($handle);
-            if (in_array($handle,['slug','id','blueprint','template','layout','origin','author','published'],true)) {
+            if (($dated && $handle === 'date') || in_array($handle,['slug','id','blueprint','template','layout','origin','author','published'],true)) {
                 throw new RuntimeException('A mapped field controls native entry identity.');
             }
             $type = $field ? NativeField::valueType($field) : null;
@@ -106,12 +107,20 @@ final class DraftWriter
         try {
             $identity = [$delivery['site_id'],$delivery['url_id'],$delivery['id'],$delivery['content_item_version_id'],$delivery['source_sha256']];
             $owner = [$plan['origin'] ?? null,$delivery['site_id'],$delivery['client_id'],$delivery['domain_id'],$delivery['url_id'],$delivery['content_item_id']];
-            if (is_file($path)) {
-                $record = json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR);
+            $record = is_file($path) ? json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR) : null;
+            $existing = $record ? Entry::find($record['id']) : null;
+            if ($dated) {
+                // Retain the creation date across interrupted saves. An editor owns the date after creation.
+                $date = $record['entry_date'] ?? now()->format('Y-m-d-His');
+                $candidate->date($existing ? $existing->date()->copy() : $date);
+            }
+            if (rtrim($candidate->absoluteUrl(),'/') !== rtrim($url,'/')) { throw new RuntimeException('The destination does not match this site and collection route.'); }
+            if ($record !== null) {
                 if (isset($record['owner']) && $record['owner'] !== $owner) { throw new RuntimeException('This URL belongs to another source.'); }
             } else {
                 if (Entry::findByUri($candidate->uri(),$locale)) { throw new RuntimeException('The destination URL is already in use.'); }
                 $record = ['id'=>(string)Str::uuid(),'identity'=>$identity,'owner'=>$owner,'version'=>$delivery['version_number']];
+                if ($dated) { $record['entry_date'] = $date; }
                 if (!empty($plan['bard_targets'])) { $record['bard_targets'] = $plan['bard_targets']; }
                 foreach ($plan['markdown_targets'] ?? [] as $handle=>$targets) {
                     $record['markdown'][$handle] = ['digest'=>hash('sha256',$plan['values'][$handle]),'targets'=>$targets];
@@ -121,7 +130,6 @@ final class DraftWriter
                 }
                 self::store($path,$record);
             }
-            $existing = Entry::find($record['id']);
             if ($record['identity'] === $identity && isset($record['version']) && $record['version'] !== $delivery['version_number']) {
                 throw new RuntimeException('The retained delivery version changed.');
             }
@@ -144,6 +152,7 @@ final class DraftWriter
                     || (($publish || $existing->published()) && !$actor->can('publish',$existing))) {
                     throw new RuntimeException('The native update target or posting permission changed.');
                 }
+                if ($dated && $publish && $existing->private()) { throw new RuntimeException('The entry date makes this publication private.'); }
                 $plan['values'] = MarkdownBlocks::updatedValues($plan,$existing->data()->all(),$record,$markdown);
                 $plan['values'] = BardFields::updatedValues($plan,$existing->data()->all(),$record);
                 $plan['values'] = ReplicatorFields::updatedValues($plan,$existing->data()->all(),$observed);
@@ -155,7 +164,7 @@ final class DraftWriter
                     }
                     foreach ($changes as $handle=>$value) { $existing->set($handle,$value); }
                     $existing->published($publish);
-                    $existing->blueprint()->fields()->addValues(['slug'=>$slug,'published'=>$publish]+$existing->data()->all())
+                    $existing->blueprint()->fields()->addValues(['slug'=>$slug,'published'=>$publish]+($dated ? ['date'=>$existing->date()] : [])+$existing->data()->all())
                         ->validator()->withReplacements(['collection'=>$collection,'site'=>$locale])->validate();
                     if (!isset($record['pending'])) {
                         $record['pending'] = $identity;
@@ -213,7 +222,8 @@ final class DraftWriter
                 $candidate->set($handle,$data[$handle]);
                 $record['fixed_values'][$handle] = $data[$handle];
             }
-            $candidate->blueprint()->fields()->addValues(['slug'=>$slug,'published'=>$publish]+$data)
+            if ($dated && $publish && $candidate->private()) { throw new RuntimeException('The entry date makes this publication private.'); }
+            $candidate->blueprint()->fields()->addValues(['slug'=>$slug,'published'=>$publish]+($dated ? ['date'=>$candidate->date()] : [])+$data)
                 ->validator()->withReplacements(['collection'=>$collection,'site'=>$locale])->validate();
             $candidate->id($record['id']);
             if (!empty($record['fixed_values'])) { self::store($path,$record); }

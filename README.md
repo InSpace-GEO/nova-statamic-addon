@@ -8,7 +8,7 @@ Each posting-service origin and website UUID has its own saved layouts. Switchin
 
 If posting-service rejects delivery discovery with HTTP 401 or 403, **NOVA connection** shows the rejection. Check the website token and its delivery-read permission, then choose **Save connection** to recheck access and resume a waiting notification from its saved cursor.
 
-The webhook defaults to draft deliveries. To allow posting-service to publish new entries, select **Allow deliveries to publish new entries** under **Webhook publication mode** and assign a posting user with publish permission. An explicit publish delivery creates a public entry in a supported flat, undated collection and returns its final URL. Demo routes and deliveries without publication intent create drafts. The manual draft commands retain their draft-only behavior.
+The webhook defaults to draft deliveries. To allow posting-service to publish new entries, select **Allow deliveries to publish new entries** under **Webhook publication mode** and assign a posting user with publish permission. An explicit publish delivery creates a public entry in a supported flat collection and returns its final URL. New dated entries use the current site date. Later deliveries retain the native entry date. For a date-based route, the delivery URL must match the resulting native URL. Demo routes and deliveries without publication intent create drafts. The manual draft commands retain their draft-only behavior.
 
 Open **NOVA connection** in the mapping editor to save the service origin, website UUID, access token and notification signing secret. Administrators can refresh released deliveries from posting-service. Run the existing `bin/inspect-deliveries.php` command from the CMS root with the service environment variables unset to use the saved connection and record verified snapshots or failed inspections in the local delivery log. Explicit environment credentials keep their previous standalone behavior.
 
@@ -16,7 +16,7 @@ A newer delivery version can update mapped scalar fields, Markdown blocks, Repli
 
 With saved credentials, run the delivery inspector with `--plan` to resolve each configured snapshot against its exact synchronized revision. It reports native destination field names and creation omissions. Missing optional values preserve existing content.
 
-For a single unpublished entry in a flat, undated collection, run the inspector with `--create-draft`, `NOVA_CREATE_DRAFT_DELIVERY` set to the delivery UUID and `NOVA_POSTING_USER_ID` set to the authorized native user ID. This mode requires the saved connection and a same-site URL matching the collection route. It creates an unpublished entry using the selected example and retains its native ID across retries. This command creates a local draft only.
+For a single unpublished entry in a flat collection, run the inspector with `--create-draft`, `NOVA_CREATE_DRAFT_DELIVERY` set to the delivery UUID and `NOVA_POSTING_USER_ID` set to the authorized native user ID. This mode requires the saved connection and a same-site URL matching the collection route. It creates an unpublished entry using the selected example and retains its native ID across retries. This command creates a local draft only.
 
 ## Guided layout editor
 
