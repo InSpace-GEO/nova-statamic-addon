@@ -570,9 +570,59 @@ function preparePreviewContent(doc) {
   }
 }
 
+function setupExampleSearch(form,entry) {
+  const search = form.querySelector('[data-example-search]');
+  const input = search.querySelector('input');
+  const button = search.querySelector('button');
+  const status = search.querySelector('[role=status]');
+  const results = search.querySelector('select');
+  results.addEventListener('change',() => {
+    const match = results.selectedOptions[0];
+    if (!match?.value) return;
+    if (![...entry.options].some(option => option.value === match.value)) entry.add(match.cloneNode(true));
+    entry.value = match.value;
+    form.querySelector('[data-next]').disabled = false;
+    entry.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  async function findExamples() {
+    const query = input.value.trim();
+    if (!query || button.disabled) return;
+    button.disabled = true;
+    results.hidden = true;
+    status.textContent = 'Searching…';
+    try {
+      const data = new FormData();
+      data.set('_token',form.elements._token.value);
+      data.set('collection',search.dataset.collection);
+      data.set('blueprint',search.dataset.blueprint);
+      data.set('query',query);
+      const response = await fetch(search.dataset.url,{method:'POST',body:data,headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+      if (!response.ok) throw Error('Could not search entries. Please retry.');
+      const {entries,more} = await response.json();
+      if (query !== input.value.trim()) { status.textContent = ''; return; }
+      results.replaceChildren(new Option('Choose a matching entry',''));
+      for (const item of entries) {
+        const option = new Option(item.uri ? item.title + ' · ' + item.uri + ' (' + item.site + ')' : item.title,item.id);
+        option.dataset.url = item.url || '';
+        results.add(option);
+      }
+      results.hidden = !entries.length;
+      status.textContent = more ? 'Showing 50 matches. Refine your search or choose an example.' :
+        entries.length ? entries.length + (entries.length === 1 ? ' match.' : ' matches.') : 'No matching entries in this destination.';
+      if (entries.length) results.focus();
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
+  }
+  button.addEventListener('click',findExamples);
+  input.addEventListener('keydown',event => {
+    if (event.key === 'Enter') { event.preventDefault(); findExamples(); }
+  });
+}
+
 function setup(form) {
   setupRules(form);
   const entry = form.querySelector('[name="entryId"], [name="entry"], [name="page_id"]');
+  setupExampleSearch(form,entry);
   const field = form.elements.field;
   const frame = form.querySelector('iframe');
   const viewport = frame.parentElement;

@@ -11,6 +11,26 @@ Route::get('nova', function () {
     return view('nova::index', ['collections' => Collection::all()]);
 })->name('nova.index');
 
+Route::post('nova/examples', function (Request $request) {
+    $user = auth()->user();
+    abort_unless($user?->can('configure collections'),403);
+    $input = $request->validate(['collection'=>'required|string','blueprint'=>'required|string','query'=>'required|string|max:200']);
+    $collection = Collection::findByHandle($input['collection']);
+    abort_unless($collection && $collection->entryBlueprints()->contains(fn ($blueprint) => $blueprint->handle() === $input['blueprint']),404);
+    $term = '%'.trim($input['query']).'%';
+    $matches = $collection->queryEntries()->where('blueprint',$input['blueprint'])
+        ->where(fn ($query) => $query->where('title','like',$term)->orWhere('uri','like',$term))
+        ->orderBy('id')->lazy(100);
+    $entries = [];
+    foreach ($matches as $entry) {
+        if (!$user->can('edit',$entry)) { continue; }
+        $entries[] = ['id'=>$entry->id(),'title'=>$entry->get('title') ?: $entry->slug(),
+            'uri'=>$entry->uri(),'url'=>$entry->url(),'site'=>$entry->locale()];
+        if (count($entries) === 51) { break; }
+    }
+    return response()->json(['entries'=>array_slice($entries,0,50),'more'=>count($entries)>50]);
+})->name('nova.examples');
+
 Route::post('nova/connection', function (Request $request) {
     abort_unless(auth()->user()?->isSuper(), 403);
     try {

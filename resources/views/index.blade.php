@@ -60,9 +60,16 @@
       <div class="nova-controls">
         <label class="nova-example-picker">Example entry<select name="entry" required>
         @foreach ($collection->queryEntries()->where('blueprint', $blueprint->handle())->limit(100)->get() as $entry)
+          @continue(!auth()->user()->can('edit',$entry))
           <option value="{{ $entry->id() }}" data-url="{{ $entry->url() }}">{{ $entry->get('title') ?: $entry->slug() }}</option>
         @endforeach
         </select></label>
+        <div class="nova-example-search" data-example-search data-url="{{ cp_route('nova.examples') }}" data-collection="{{ $collection->handle() }}" data-blueprint="{{ $blueprint->handle() }}">
+          <label>Find an example by title or page path<input type="search" maxlength="200"></label>
+          <button type="button" class="nova-button">Search entries</button>
+          <select aria-label="Matching entries" hidden></select>
+          <p role="status" aria-live="polite"></p>
+        </div>
         <label>Destination field<select name="field" required>
         @foreach ($editable as $field)<option value="{{ $field->handle() }}" data-value-type="{{ \InSpace\NovaStatamic\NativeField::valueType($field) }}">{{ $field->display() }}</option>@endforeach
         </select></label>
