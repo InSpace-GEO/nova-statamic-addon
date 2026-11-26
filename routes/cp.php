@@ -25,7 +25,7 @@ Route::post('nova/examples', function (Request $request) {
     foreach ($matches as $entry) {
         if (!$user->can('edit',$entry)) { continue; }
         $entries[] = ['id'=>$entry->id(),'title'=>$entry->get('title') ?: $entry->slug(),
-            'uri'=>$entry->uri(),'url'=>$entry->url(),'site'=>$entry->locale()];
+            'uri'=>$entry->uri(),'url'=>$entry->uri() ? $entry->absoluteUrl() : null,'site'=>$entry->locale()];
         if (count($entries) === 51) { break; }
     }
     return response()->json(['entries'=>array_slice($entries,0,50),'more'=>count($entries)>50]);

@@ -62,6 +62,8 @@ Use `docker compose stop` and `docker compose start` for an existing installatio
 
 ## Delivery compatibility
 
+On a multisite installation, the example picker shows each entry’s site handle. Before reserving a draft or updating an entry, the writer checks that Statamic resolves the destination URL to the site used by the saved layout. A nested regional site owns its own URL prefix. If two sites share the same base URL, deliveries targeting that ambiguous base require review.
+
 This development version supports layout mapping and a same-origin design preview. Click a visible heading or text block to select its field when one native text value matches one block in the main content. Explicit `data-nova-field` markers take precedence. Use the field list for duplicate values, repeated blocks or text transformed by the template. Remaining areas include multilingual writes, media imports, additional rich and repeating field types, and updates within structured fields. The exception scenarios in [WordPress parity](docs/wordpress-parity.md) are acceptance criteria.
 
 The read-only command `php bin/inspect-deliveries.php` inspects the first page of discovery results using NOVA_SERVICE_URL, NOVA_SITE_ID and NOVA_SITE_TOKEN. It checks the site's identity, discovery identity, strong ETag and attempt header for each fetched snapshot. It outputs delivery identifiers and the cursor. Run `docker compose exec -T web sh /extension/tests/inspect-deliveries.sh` for the local fixture and rejected credential checks.

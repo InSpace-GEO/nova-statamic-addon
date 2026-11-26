@@ -12,7 +12,7 @@ final class TemplateSync
         if ($collection->structure() || $collection->mount() || !is_string($format)
             || !preg_match('~^/?((?:[A-Za-z0-9_-]+/)+)\{slug\}$~D',$format,$match)) { return null; }
         $base = rtrim($entry->site()->absoluteUrl(),'/');
-        if ($entry->absoluteUrl() !== $base.'/'.$match[1].$entry->slug()) { return null; }
+        if ($entry->absoluteUrl() !== $base.'/'.$match[1].$entry->slug() || !DraftWriter::siteOwnsUrl($entry->locale(),$entry->absoluteUrl())) { return null; }
         $path = parse_url($base,PHP_URL_PATH) ?? '';
         if (!preg_match('~^(?:/[A-Za-z0-9_-]+)*$~D',$path)) { return null; }
         $prefix = $path.'/'.$match[1];

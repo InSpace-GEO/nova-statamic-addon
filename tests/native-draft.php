@@ -20,6 +20,20 @@ $delivery = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0
 $plan = ['scope'=>[$example->locale(),'werkgebieden','regio',$example->id()],
     'values'=>['body_heading'=>'Lokale inspectie','body'=>'0','afspraak_link'=>'https://example.org/inspectie?ref=nova'],'url_fields'=>['afspraak_link'],'omit_on_create'=>['aside_heading']];
 try {
+    $sites = \Statamic\Facades\Site::config();
+    $regional = ['name'=>'Regional fixture','locale'=>$example->site()->locale(),'url'=>'http://localhost:18752/werkgebieden/'];
+    try {
+        \Statamic\Facades\Site::setSites($sites+['regional'=>$regional]);
+        if (!DraftWriter::siteOwnsUrl('regional',$delivery['url'])
+            || !DraftWriter::siteOwnsUrl($example->locale(),'http://localhost:18752/werkgebieden-extra/test')
+            || \InSpace\NovaStatamic\TemplateSync::collectionRoute($example) !== null) { throw new RuntimeException('Regional site prefix ownership mismatch.'); }
+        try { DraftWriter::create($dir,$delivery,$plan,$actor->id()); throw new LogicException('Root writer accepted a regional URL.'); }
+        catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'Statamic site')) { throw $e; } }
+        \Statamic\Facades\Site::setSites($sites+['regional'=>$regional,'duplicate'=>$regional]);
+        if (DraftWriter::siteOwnsUrl('regional',$delivery['url']) || DraftWriter::siteOwnsUrl('duplicate',$delivery['url']) || is_dir($dir)) {
+            throw new RuntimeException('Ambiguous site URLs must stay unassigned before draft reservation.');
+        }
+    } finally { \Statamic\Facades\Site::setSites($sites); }
     $id = DraftWriter::create($dir,$delivery,$plan,$actor->id());
     $draft = Entry::find($id);
     if (!$draft || $draft->published() || $draft->get('body_heading') !== 'Lokale inspectie' || $draft->get('body') !== '0'

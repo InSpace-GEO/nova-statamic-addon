@@ -13,6 +13,15 @@ final class DraftWriter
         return $entry->data()->except(['updated_at','updated_by'])->all();
     }
 
+    public static function siteOwnsUrl(string $handle,string $url): bool
+    {
+        if (!\Statamic\Facades\Site::hasMultiple()) { return true; }
+        $owner = \Statamic\Facades\Site::findByUrl($url);
+        if (!$owner || $owner->handle() !== $handle) { return false; }
+        $base = rtrim($owner->absoluteUrl(),'/');
+        return !\Statamic\Facades\Site::all()->contains(fn ($site)=>$site->handle() !== $handle && rtrim($site->absoluteUrl(),'/') === $base);
+    }
+
     private static function store(string $path, array $record): void
     {
         $tmp = tempnam(dirname($path),'draft-');
@@ -61,6 +70,7 @@ final class DraftWriter
         }
         $url = $delivery['url'] ?? null;
         if (!is_string($url) || !filter_var($url,FILTER_VALIDATE_URL)) { throw new RuntimeException('A native destination URL is required.'); }
+        if (!self::siteOwnsUrl($locale,$url)) { throw new RuntimeException('The destination URL does not identify the Statamic site of this layout.'); }
         $slug = basename(rtrim(parse_url($url,PHP_URL_PATH) ?? '', '/'));
         if ($slug === '' || Str::slug($slug) !== $slug) { throw new RuntimeException('Unsupported destination slug.'); }
         $candidate = Entry::make()->collection($collection)->blueprint($blueprint)->locale($locale)->slug($slug)->published($publish);
