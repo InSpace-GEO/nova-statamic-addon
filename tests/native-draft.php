@@ -61,6 +61,24 @@ try {
     try { DraftWriter::create($dir,$frozenDelivery,$captured,'missing-user'); throw new LogicException('Unknown posting user accepted.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'posting user')) { throw $e; } }
     echo "Captured Statamic design survived editing and deleting its example\n";
+    $next = ['id'=>'00000000-0000-4000-8000-000000000003','version_number'=>2,
+        'content_item_version_id'=>'102','source_sha256'=>str_repeat('f',64)]+$delivery;
+    $nextPlan = ['values'=>['body_heading'=>'Vervolginspectie']]+$plan;
+    $journal = $dir.'/'.hash('sha256',json_encode([$example->locale(),$delivery['url']],JSON_THROW_ON_ERROR));
+    $pending = json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR);
+    $pending['pending'] = [$next['site_id'],$next['url_id'],$next['id'],$next['content_item_version_id'],$next['source_sha256']];
+    $pending['before'] = hash('sha256',json_encode([false,['body_heading'=>$draft->get('body_heading')]],JSON_THROW_ON_ERROR));
+    file_put_contents($journal,json_encode($pending,JSON_THROW_ON_ERROR));
+    $draft->set('body_heading','Redactionele correctie')->save();
+    try { DraftWriter::create($dir,$next,$nextPlan,$actor->id()); throw new LogicException('Recovery overwrote a conflicting edit.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'during update recovery')) { throw $e; } }
+    $draft->set('body_heading','Vervolginspectie')->set('intro','Bewaar de wijziging')->save();
+    if (DraftWriter::create($dir,$next,$nextPlan,$actor->id(),false,$updated) !== $id || !$updated
+        || Entry::find($id)->get('intro') !== 'Bewaar de wijziging'
+        || isset(json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR)['pending'])) {
+        throw new RuntimeException('Interrupted update recovery lost the entry or retained a pending operation.');
+    }
+    echo "Interrupted update recovery preserved a conflicting edit and recognized an already-applied write.\n";
     echo "Native draft creation, mapped fields, omissions, sibling preservation, URL ownership, guest visibility and replay passed\n";
 } finally {
     if (isset($source) && $source->id() && Entry::find($source->id()) && $source->slug() === $slug.'-example') { $source->delete(); }

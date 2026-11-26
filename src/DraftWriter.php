@@ -22,9 +22,10 @@ final class DraftWriter
         } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
     }
 
-    /** Create an unpublished entry for one verified snapshot. Never adopt an existing URL. */
-    public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false): string
+    /** Save a verified snapshot to its owned native entry. */
+    public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false, ?bool &$updated = null, bool $allowLiveUpdates = false): string
     {
+        $updated = false;
         foreach (['client_id','domain_id','url_id','content_item_id','content_item_version_id'] as $identity) {
             if (!DeliveryPage::decimalId($delivery[$identity] ?? null)) { throw new RuntimeException('Missing native delivery source identity.'); }
         }
@@ -102,21 +103,80 @@ final class DraftWriter
         if (!$lock || !flock($lock,LOCK_EX)) { throw new RuntimeException('Could not lock the draft target.'); }
         try {
             $identity = [$delivery['site_id'],$delivery['url_id'],$delivery['id'],$delivery['content_item_version_id'],$delivery['source_sha256']];
+            $owner = [$plan['origin'] ?? null,$delivery['site_id'],$delivery['client_id'],$delivery['domain_id'],$delivery['url_id'],$delivery['content_item_id']];
             if (is_file($path)) {
                 $record = json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR);
-                if ($record['identity'] !== $identity) { throw new RuntimeException('This URL already belongs to another delivery.'); }
+                if (isset($record['owner']) && $record['owner'] !== $owner) { throw new RuntimeException('This URL belongs to another source.'); }
             } else {
                 if (Entry::findByUri($candidate->uri(),$locale)) { throw new RuntimeException('The destination URL is already in use.'); }
-                $record = ['id'=>(string)Str::uuid(),'identity'=>$identity];
+                $record = ['id'=>(string)Str::uuid(),'identity'=>$identity,'owner'=>$owner,'version'=>$delivery['version_number']];
                 self::store($path,$record);
             }
             $existing = Entry::find($record['id']);
+            if ($record['identity'] === $identity && isset($record['version']) && $record['version'] !== $delivery['version_number']) {
+                throw new RuntimeException('The retained delivery version changed.');
+            }
+            if ($existing && ($record['identity'] !== $identity || !empty($record['updated']))) {
+                $state = $existing->published() ? 'publish' : 'draft';
+                $publish = PublicationPolicy::resolve($delivery,$state,$state) === 'publish';
+                if (($existing->published() || $publish) && !$allowLiveUpdates) {
+                    throw new RuntimeException('This connection does not allow live entry updates.');
+                }
+            }
+            if ($record['identity'] !== $identity || isset($record['pending'])) {
+                if (!$existing || empty($record['committed']) || ($record['owner'] ?? null) !== $owner
+                    || $delivery['version_number'] <= $record['version'] || $record['identity'][3] === $delivery['content_item_version_id']
+                    || (isset($record['pending']) && $record['pending'] !== $identity)) {
+                    throw new RuntimeException('Another version owns this target or still needs recovery.');
+                }
+                if ($existing->absoluteUrl() !== $candidate->absoluteUrl() || $existing->locale() !== $locale
+                    || $existing->collectionHandle() !== $collection || $existing->blueprint()->handle() !== $blueprint
+                    || Entry::findByUri($candidate->uri(),$locale)?->id() !== $existing->id() || !$actor->can('edit',$existing)
+                    || (($publish || $existing->published()) && !$actor->can('publish',$existing))) {
+                    throw new RuntimeException('The native update target or posting permission changed.');
+                }
+                if (!empty($plan['markdown_fields']) || !empty($plan['replicator_fields']) || !empty($plan['bard_fields'])) {
+                    throw new RuntimeException('Updating structured fields requires an existing-entry mapping.');
+                }
+                $changes = array_filter($plan['values'],fn ($value,$handle) => $existing->get($handle) !== $value,ARRAY_FILTER_USE_BOTH);
+                if ($changes || $existing->published() !== $publish) {
+                    $before = hash('sha256',json_encode([$existing->published(),array_intersect_key($existing->data()->all(),$plan['values'])],JSON_THROW_ON_ERROR));
+                    if (isset($record['pending']) && $before !== $record['before']) {
+                        throw new RuntimeException('Mapped fields changed during update recovery.');
+                    }
+                    foreach ($changes as $handle=>$value) { $existing->set($handle,$value); }
+                    $existing->published($publish);
+                    $existing->blueprint()->fields()->addValues(['slug'=>$slug,'published'=>$publish]+$existing->data()->all())
+                        ->validator()->withReplacements(['collection'=>$collection,'site'=>$locale])->validate();
+                    if (!isset($record['pending'])) {
+                        $record['pending'] = $identity;
+                        $record['before'] = $before;
+                        self::store($path,$record);
+                    }
+                    if (!$existing->save()) { throw new RuntimeException('Statamic could not update this entry.'); }
+                }
+                $saved = Entry::find($existing->id());
+                if (!$saved || $saved->published() !== $publish || $saved->absoluteUrl() !== $candidate->absoluteUrl()) {
+                    throw new RuntimeException('Cannot verify the updated entry.');
+                }
+                foreach ($plan['values'] as $handle=>$value) {
+                    if ($saved->get($handle) !== $value) { throw new RuntimeException('Cannot verify the updated field.'); }
+                }
+                unset($record['pending'],$record['before']);
+                $record['identity'] = $identity;
+                $record['version'] = $delivery['version_number'];
+                $record['updated'] = true;
+                self::store($path,$record);
+                $updated = true;
+                return $existing->id();
+            }
             if ($existing) {
                 if ($existing->published() !== $publish || $existing->absoluteUrl() !== $candidate->absoluteUrl() || $existing->blueprint()->handle() !== $blueprint
                     || $existing->collectionHandle() !== $collection || !$actor->can('edit',$existing)) {
                     throw new RuntimeException('The retained draft requires review.');
                 }
                 if (empty($record['committed'])) { self::store($path,$record + ['committed'=>true]); }
+                $updated = $record['updated'] ?? false;
                 return $existing->id();
             }
             if (!empty($record['committed'])) { throw new RuntimeException('The previously saved native draft was removed.'); }

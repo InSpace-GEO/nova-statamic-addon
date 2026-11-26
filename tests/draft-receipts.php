@@ -103,6 +103,35 @@ try {
         throw new RuntimeException('Published entry, final receipt or guest page differs from delivery.');
     }
     echo "Opt-in publication verified on the anonymous storefront with a final URL receipt and idempotent replay.\n";
+    $publicEntry->set('intro','Handmatig bijgewerkt')->set('aside_heading','Redactionele toevoeging')->save();
+    $secondVersion = ['id'=>'00000000-0000-4000-8000-000000000092','version_number'=>2,'content_item_version_id'=>'102',
+        'source_sha256'=>str_repeat('a',64),'publication_status'=>'draft','content'=>['heading'=>'Nieuwe inspectietitel']]+$publish;
+    $applyVersion = static function (array $version) use ($dir,$key,$origin,$site,$actor,$attempt) {
+        $bytes = json_encode($version,JSON_THROW_ON_ERROR);
+        return \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,$actor->id(),$attempt,'"'.hash('sha256',$bytes).'"',true);
+    };
+    try { $applyVersion($secondVersion); throw new LogicException('Create-only publication mode allowed a live update.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'live entry updates')) { throw $e; } }
+    \InSpace\NovaStatamic\Connection::handle($dir,$key,$settings+['publication_mode'=>'delivery_updates']);
+    if ($applyVersion($secondVersion) !== $publicId || $applyVersion($secondVersion) !== $publicId) {
+        throw new RuntimeException('A later version changed native identity.');
+    }
+    $events = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
+    if (end($events)['publication']['cms_status'] !== 'publish') { throw new RuntimeException('Live update receipt reported the wrong status.'); }
+    foreach ([['version_number'=>1],['version_number'=>3,'content_item_id'=>'14']] as $invalid) {
+        try {
+            $applyVersion($invalid+['id'=>'00000000-0000-4000-8000-0000000000'.(isset($invalid['content_item_id'])?'94':'93'),
+                'content_item_version_id'=>'103','content'=>['heading'=>'Onjuiste versie']]+$secondVersion);
+            throw new LogicException('Invalid source version accepted.');
+        } catch (RuntimeException $e) {
+            if (!str_contains($e->getMessage(),'owns this target') && !str_contains($e->getMessage(),'another source')) { throw $e; }
+        }
+    }
+    $current = Entry::find($publicId);
+    $body = file_get_contents('http://127.0.0.1'.$current->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    if (!str_contains($body,'Nieuwe inspectietitel') || $current->get('intro') !== 'Handmatig bijgewerkt'
+        || $current->get('aside_heading') !== 'Redactionele toevoeging') { throw new RuntimeException('Update lost editor changes.'); }
+    echo "A newer version kept the public entry ID, editor changes and create-only omissions. Stale and foreign versions were refused.\n";
     $guide = Entry::find('128173cd-78e6-4a45-bf9a-000000000009');
     $source = $guide->get('content');
     $blocks = \InSpace\NovaStatamic\MarkdownBlocks::discover('content',$source);

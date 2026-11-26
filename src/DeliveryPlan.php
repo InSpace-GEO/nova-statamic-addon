@@ -52,7 +52,7 @@ final class DeliveryPlan
             $values[$authority['targets'][$id]] = $content[$id];
         }
         if (count($seen) !== count($fields)) { throw new RuntimeException('The delivery configuration is incomplete.'); }
-        $plan = ['scope'=>$authority['scope'],'values'=>$values,'omit_on_create'=>$authority['omissions']]
+        $plan = ['scope'=>$authority['scope'],'origin'=>$origin,'values'=>$values,'omit_on_create'=>$authority['omissions']]
             + ($urlFields ? ['url_fields'=>$urlFields] : []) + array_intersect_key($authority,['example'=>true]);
         require_once __DIR__.'/MarkdownBlocks.php';
         require_once __DIR__.'/ReplicatorFields.php';
