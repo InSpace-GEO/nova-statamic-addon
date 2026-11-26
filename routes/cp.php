@@ -64,11 +64,13 @@ Route::post('nova/rules', function (Request $request) {
             ->flatMap(fn ($rule) => explode('|', (string)$rule))->contains(fn ($rule) => str_starts_with($rule, 'required'))])->all();
     try {
         $blocks = $labels = [];
+        $templateLabels = $editable->mapWithKeys(fn ($field)=>[$field->handle()=>$field->display()])->all();
         foreach ($entry->blueprint()->fields()->all() as $field) {
             if ($field->type() === 'bard' && is_array($nodes = $entry->get($field->handle()))) {
                 foreach (\InSpace\NovaStatamic\BardFields::discover($field->handle(),$nodes) as $key=>$child) {
                     $blocks[$key] = $child['text'];
                     $labels[$key] = $field->display().' · '.$child['label'];
+                    $templateLabels[$key] = $field->display().' · '.$child['structuralLabel'];
                     $available[$key] = true;
                     $valueTypes[$key] = isset($child['mark']) ? 'url' : 'text';
                 }
@@ -76,7 +78,7 @@ Route::post('nova/rules', function (Request $request) {
             if ($field->type() === 'replicator') {
                 foreach (\InSpace\NovaStatamic\ReplicatorFields::discover($field,(array)$entry->get($field->handle()),true) as $key=>$child) {
                     $blocks[$key] = $child['sample'];
-                    $labels[$key] = $child['label'];
+                    $templateLabels[$key] = $labels[$key] = $child['label'];
                     $available[$key] = $child['optional'];
                     $valueTypes[$key] = $child['type'];
                 }
@@ -85,10 +87,8 @@ Route::post('nova/rules', function (Request $request) {
             foreach (\InSpace\NovaStatamic\MarkdownBlocks::discover($field->handle(),$source) as $key=>$block) {
                 $blocks[$key] = $block['text'];
                 $kind = isset($block['part']) ? ($block['part'] === 'url' ? 'Link URL' : 'Link text') : strtoupper($block['tag']);
-                $labels[$key] = $field->display().' · '.$kind.' · '.mb_strimwidth($block['label'] ?? $block['text'],0,64,'…');
-                if (isset($block['part'])) {
-                    $labels[$key] .= ' · Line '.($block['line']+1);
-                }
+                $templateLabels[$key] = $field->display().' · '.$kind.' · Line '.($block['line']+1);
+                $labels[$key] = $templateLabels[$key].' · '.mb_strimwidth($block['label'] ?? $block['text'],0,64,'…');
                 $available[$key] = true;
                 $valueTypes[$key] = ($block['part'] ?? '') === 'url' ? 'url' : 'text';
             }
@@ -103,7 +103,7 @@ Route::post('nova/rules', function (Request $request) {
         if ($request->input('operation') === 'sync') {
             abort_unless(auth()->user()?->isSuper(), 403);
             $projection = \InSpace\NovaStatamic\Connection::layout($directory,$key,$scope,$data['field'],
-                ['operation'=>'project','name'=>$entry->title]+$request->all(),$available,$valueTypes);
+                ['operation'=>'project','name'=>$entry->title]+$request->all(),$available,$valueTypes,$templateLabels);
             if ((string)$projection['revision'] !== $request->input('revision')) { throw new RuntimeException('Reload the newer saved layout.'); }
             foreach ($projection['fixed_terms'] ?? [] as $handle=>$ids) {
                 NativeField::fixedTermValue($editable->get($handle),$entry->locale(),auth()->user(),$ids);
@@ -121,7 +121,7 @@ Route::post('nova/rules', function (Request $request) {
                 NativeField::fixedTermValue($editable->get($handle),$entry->locale(),auth()->user(),is_array($change['terms'] ?? null) ? $change['terms'] : []);
             }
         }
-        $layout = \InSpace\NovaStatamic\Connection::layout($directory,$key,$scope,$data['field'],$request->all(),$available,$valueTypes);
+        $layout = \InSpace\NovaStatamic\Connection::layout($directory,$key,$scope,$data['field'],$request->all(),$available,$valueTypes,$templateLabels);
         $termOptions = [];
         $samples = [];
         foreach ($editable->keys() as $handle) {

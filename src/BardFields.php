@@ -35,7 +35,7 @@ final class BardFields
                 $whole = count($content) === 1;
                 $id = $whole ? $key : $key.':run:'.($run+1);
                 $label = strtoupper($tag).' '.$number.($whole ? '' : ' · Text '.($run+1));
-                $fields[$id] = ['node'=>$index,'run'=>$run,'whole'=>$whole,'text'=>$text,'label'=>$label.' · '.mb_strimwidth(trim($text),0,60,'…')];
+                $fields[$id] = ['node'=>$index,'run'=>$run,'whole'=>$whole,'text'=>$text,'structuralLabel'=>$label,'label'=>$label.' · '.mb_strimwidth(trim($text),0,60,'…')];
                 $mark = self::linkMark($child);
                 $href = $child['marks'][$mark]['attrs']['href'] ?? null;
                 if ($mark === null || !is_string($href) || !(NativeField::validUrl($href)
@@ -46,7 +46,7 @@ final class BardFields
                     if (($other['marks'][self::linkMark($other)]['attrs']['href'] ?? null) === $href) { continue 2; }
                 }
                 $fields[$id.':url'] = ['node'=>$index,'run'=>$run,'mark'=>$mark,'text'=>$href,
-                    'label'=>'Link URL · '.mb_strimwidth(trim($text),0,60,'…')];
+                    'structuralLabel'=>$label.' · Link URL','label'=>$label.' · Link URL · '.mb_strimwidth(trim($text),0,60,'…')];
             }
         }
         return $fields;

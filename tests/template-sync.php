@@ -149,11 +149,12 @@ try {
     checked($registered['template_revision'] === 2 && array_column($updated['template']['definition']['fields'],'value_type','id')[$linkId] === 'url');
     checked(array_column($updated['template']['definition']['fields'],'value_type','id')[array_search($bardLink,$updated['targets'],true)] === 'url');
     $types['onderwerpen'] = 'fixed_terms';
+    $labels = [$heading=>'Inhoud · H2 · Line 1',$stepLink=>'Stappen · Stap 2 · Verwijzing',$bardLink=>'Verslag · P 1 · Link URL'];
     foreach (['onderhoud','renovatie'] as $index=>$slug) {
         $terms = ['onderwerpen::'.$slug];
         $changes = ['onderwerpen'=>['purpose'=>'fixed_terms','terms'=>$terms]];
         LayoutRules::handle("$dir/layouts",$scope,$heading,['revision'=>(string)(2+$index),'changes'=>json_encode($changes)]+$input,$available,$types);
-        $projected = LayoutRules::handle("$dir/layouts",$scope,$heading,['operation'=>'project','name'=>'Inspectiegids']+$input,$available,$types);
+        $projected = LayoutRules::handle("$dir/layouts",$scope,$heading,['operation'=>'project','name'=>'Inspectiegids']+$input,$available,$types,false,$labels);
         $projected['example'] = $updated['example'];
         $fixed = Connection::syncLayout("$dir/markdown-site",$key,$scope,$projected);
         checked($fixed['template_revision'] === 3+$index && !str_contains(file_get_contents($file),$terms[0]));
@@ -163,6 +164,15 @@ try {
         checked(count($files) === 1);
         $authority = json_decode(file_get_contents($files[0]),true,flags:JSON_THROW_ON_ERROR);
         checked($authority['fixed_terms'] === ['onderwerpen'=>['onderwerpen::'.$slug]]);
+    }
+    foreach ([2=>$updated,4=>$projected] as $revision=>$layout) {
+        $snapshot = ['site_id'=>$credentials['site_id'],'content'=>[$linkId=>'invalid url'],'configuration'=>[
+            'id'=>$fixed['template_id'],'revision'=>$revision,'page_type'=>'category','name'=>'Inspectiegids','groups'=>[],
+            'fields'=>$layout['template']['definition']['fields']]];
+        try { DeliveryPlan::resolve("$dir/markdown-site",$credentials['base_url'],$credentials['site_id'],$snapshot); throw new LogicException('Malformed repeated link accepted'); }
+        catch (RuntimeException $e) {
+            checked($e->getMessage() === sprintf('Invalid value for "%s" in template revision %d. Expected url.',$revision === 2 ? $stepLink : $labels[$stepLink],$revision));
+        }
     }
     echo "Template creation, default routing, repeat sync, updates, frozen revisions and conflict checks passed\n";
 } finally {
