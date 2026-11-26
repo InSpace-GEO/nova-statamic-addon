@@ -16,15 +16,50 @@ final class BardFields
         return $found;
     }
 
+    /** Keep top-level positions compatible with previously synchronized Bard targets. */
+    private static function blocks(array $nodes,string $prefix = ''): iterable
+    {
+        foreach ($nodes as $index=>$node) {
+            $path = $prefix.$index;
+            if (in_array($node['type'] ?? null,['bulletList','orderedList'],true)) {
+                foreach ($node['content'] ?? [] as $item=>$row) {
+                    if (($row['type'] ?? null) === 'listItem') {
+                        yield from self::blocks($row['content'] ?? [],$path.'.'.$item.'.');
+                    }
+                }
+            } elseif ($prefix === '' || ($node['type'] ?? null) === 'paragraph') {
+                yield ($prefix === '' ? $index : $path) => $node;
+            }
+        }
+    }
+
+    private static function &siblings(array &$nodes,array $path): array
+    {
+        $siblings = &$nodes;
+        foreach ($path as $i) { $siblings = &$siblings[$i]['content']; }
+        return $siblings;
+    }
+
+    private static function projectedPath(array $nodes,int|string $node): int|string
+    {
+        $result = [];
+        foreach (explode('.',(string)$node) as $index) {
+            $result[] = array_search((int)$index,array_keys($nodes),true);
+            $nodes = $nodes[$index]['content'] ?? [];
+        }
+        return count($result) === 1 ? $result[0] : implode('.',$result);
+    }
+
     public static function discover(string $parent,array $nodes): array
     {
         $fields = $counts = [];
-        foreach ($nodes as $index=>$node) {
+        foreach (self::blocks($nodes) as $index=>$node) {
             $type = $node['type'] ?? '';
             if (!in_array($type,['heading','paragraph'],true)) { continue; }
             $level = $node['attrs']['level'] ?? 1;
             if ($type === 'heading' && !in_array($level,[1,2,3,4,5,6],true)) { continue; }
             $tag = $type === 'paragraph' ? 'p' : 'h'.$level;
+            if (str_contains((string)$index,'.')) { $type = 'item'; $tag = 'li'; }
             $number = $counts[$tag] = ($counts[$tag] ?? 0) + 1;
             $content = $node['content'] ?? [];
             if (!is_array($content)) { continue; }
@@ -34,7 +69,7 @@ final class BardFields
                 if (($child['type'] ?? null) !== 'text' || !is_string($text) || trim($text) === '') { continue; }
                 $whole = count($content) === 1;
                 $id = $whole ? $key : $key.':run:'.($run+1);
-                $label = strtoupper($tag).' '.$number.($whole ? '' : ' · Text '.($run+1));
+                $label = ($type === 'item' ? 'List item' : strtoupper($tag)).' '.$number.($whole ? '' : ' · Text '.($run+1));
                 $fields[$id] = ['node'=>$index,'run'=>$run,'whole'=>$whole,'text'=>$text,'structuralLabel'=>$label,'label'=>$label.' · '.mb_strimwidth(trim($text),0,60,'…')];
                 $mark = self::linkMark($child);
                 $href = $child['marks'][$mark]['attrs']['href'] ?? null;
@@ -56,7 +91,7 @@ final class BardFields
     {
         $groups = [];
         foreach ($plan['values'] + array_fill_keys($plan['omit_on_create'],null) as $key=>$value) {
-            if (!preg_match('/^[^:]+:bard_(heading|paragraph):/',$key)) { continue; }
+            if (!preg_match('/^[^:]+:bard_(heading|paragraph|item):/',$key)) { continue; }
             [$parent] = explode(':',$key,2);
             $groups[$parent][$key] = $value;
             unset($plan['values'][$key]);
@@ -67,49 +102,80 @@ final class BardFields
             $fields = self::discover($parent,$nodes);
             $source = hash('sha256',json_encode($nodes,JSON_THROW_ON_ERROR));
             $changedRuns = [];
+            $changedGroups = [];
             foreach ($changes as $key=>$value) {
                 $dest = $fields[$key] ?? null;
                 if (!$dest) { throw new RuntimeException('The captured Bard text is missing.'); }
                 $node = $dest['node'];
-                $run = $dest['run'];
                 if (isset($dest['mark'])) {
                     $label = substr($key,0,-4);
                     if (array_key_exists($label,$changes) && ($changes[$label] === null || $changes[$label] === '')) {
                         if ($value !== null) { throw new RuntimeException('A mapped Bard URL needs its link text.'); }
                         continue;
                     }
+                }
+                $path = explode('.',(string)$node);
+                $index = array_pop($path);
+                $siblings = &self::siblings($nodes,$path);
+                $block = &$siblings[$index];
+                $run = $dest['run'];
+                if (isset($dest['mark'])) {
                     if ($value === null) {
-                        array_splice($nodes[$node]['content'][$run]['marks'],$dest['mark'],1);
+                        array_splice($block['content'][$run]['marks'],$dest['mark'],1);
                     } elseif (!NativeField::validUrl($value)) {
                         throw new RuntimeException('Invalid URL for a Bard link.');
                     } else {
-                        $nodes[$node]['content'][$run]['marks'][$dest['mark']]['attrs']['href'] = $value;
+                        $block['content'][$run]['marks'][$dest['mark']]['attrs']['href'] = $value;
                     }
                 } elseif ($value === null && $dest['whole']) {
-                    unset($nodes[$node]);
+                    if ($path && (int)$index === array_key_first($siblings) && count($siblings) > 1
+                        && (array_values($siblings)[1]['type'] ?? '') !== 'paragraph') {
+                        // A list item needs its leading paragraph when it still owns a nested list.
+                        $block['content'] = [];
+                        continue;
+                    }
+                    unset($siblings[$index]);
+                    while ($path) {
+                        if ($siblings) {
+                            $changedGroups[implode('.',$path)] = $path;
+                            break;
+                        }
+                        unset($changedGroups[implode('.',$path)]);
+                        $empty = array_pop($path);
+                        $siblings = &self::siblings($nodes,$path);
+                        unset($siblings[$empty]);
+                    }
                 } elseif ($value === null || $value === '') {
-                    unset($nodes[$node]['content'][$run]);
+                    unset($block['content'][$run]);
                     $changedRuns[$node] = true;
                 } else {
-                    $nodes[$node]['content'][$run]['text'] = $value;
+                    $block['content'][$run]['text'] = $value;
                 }
                 if ($value !== null) {
                     $plan['bard_updates'][$parent][$key] = ['source'=>$source,'value'=>$value];
                 }
             }
-            $positions = array_flip(array_keys($nodes));
             $runPositions = [];
             foreach ($plan['bard_updates'][$parent] ?? [] as $key=>$update) {
                 if ($update['value'] === '') { continue; }
                 $field = $fields[$key];
                 $index = $field['node'];
-                $runPositions[$index] ??= array_flip(array_keys($nodes[$index]['content']));
+                $path = explode('.',(string)$index);
+                $position = array_pop($path);
+                $siblings = &self::siblings($nodes,$path);
+                $runPositions[$index] ??= array_flip(array_keys($siblings[$position]['content']));
                 $plan['bard_targets'][$parent][$key] = [
-                    'source'=>$source,'node'=>$positions[$index],'run'=>$runPositions[$index][$field['run']],
+                    'source'=>$source,'node'=>self::projectedPath($nodes,$index),'run'=>$runPositions[$index][$field['run']],
                     'hash'=>hash('sha256',$update['value']),
                 ];
             }
-            foreach (array_keys($changedRuns) as $node) { $nodes[$node]['content'] = array_values($nodes[$node]['content']); }
+            foreach (array_keys($changedRuns) as $node) { $changedGroups[$node] = explode('.',(string)$node); }
+            usort($changedGroups,static fn ($a,$b)=>count($b)<=>count($a));
+            foreach ($changedGroups as $path) {
+                $index = array_pop($path);
+                $siblings = &self::siblings($nodes,$path);
+                if (isset($siblings[$index])) { $siblings[$index]['content'] = array_values($siblings[$index]['content']); }
+            }
             $plan['values'][$parent] = array_values($nodes);
             $plan['bard_fields'][] = $parent;
             $plan['omit_on_create'] = array_values(array_diff($plan['omit_on_create'],array_keys($changes)));
@@ -155,10 +221,13 @@ final class BardFields
                     || (hash('sha256',$field['text']) !== $target['hash'] && !($applied && $field['text'] === $change['value']))) {
                     throw new RuntimeException('The mapped Bard text moved or changed and requires review.');
                 }
+                $path = explode('.',(string)$target['node']);
+                $index = array_pop($path);
+                $siblings = &self::siblings($nodes,$path);
                 if ($kind === 'url') {
-                    $nodes[$target['node']]['content'][$target['run']]['marks'][$field['mark']]['attrs']['href'] = $change['value'];
+                    $siblings[$index]['content'][$target['run']]['marks'][$field['mark']]['attrs']['href'] = $change['value'];
                 } else {
-                    $nodes[$target['node']]['content'][$target['run']]['text'] = $change['value'];
+                    $siblings[$index]['content'][$target['run']]['text'] = $change['value'];
                 }
             }
             $values[$parent] = $nodes;

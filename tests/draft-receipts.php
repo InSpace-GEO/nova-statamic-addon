@@ -400,7 +400,37 @@ try {
         throw new RuntimeException('Failed to recognize an already-written Bard update.');
     }
     echo "Later Bard versions preserved current formatting and restored paragraphs, and rejected conflicting edits before writing.\n";
+    $list = Entry::find('128173cd-78e6-4a45-bf9a-000000000013');
+    $listAuthority = ['scope'=>[$list->locale(),'inspectiegids','verslag',$list->id()],
+        'example'=>\InSpace\NovaStatamic\DraftWriter::captureExample($list),'targets'=>['heading'=>'report_body:bard_item:li:3'],
+        'omissions'=>['report_body:bard_item:li:1']]+$authority;
+    file_put_contents($folder.'/'.$template.'-14.json',json_encode($listAuthority,JSON_THROW_ON_ERROR));
+    $listDelivery = ['id'=>'00000000-0000-4000-8000-000000000141','url'=>$guideDelivery['url'].'-lijst',
+        'configuration'=>['revision'=>14]+$publish['configuration'],'content'=>['heading'=>'Meet het waterniveau.']]+$publish;
+    $listId = $applyVersion($listDelivery);
+    $entry = Entry::find($listId);
+    $guest = file_get_contents('http://127.0.0.1'.$entry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    if (str_contains($guest,'Maak de toegang vrij.') || !str_contains($guest,'<strong>Meet het waterniveau.</strong>') ||
+        !str_contains($guest,'<ul>') || !str_contains($guest,'<ol')) { throw new RuntimeException('Bard list publication lost its nesting, formatting or omission.'); }
+    $revision = ['id'=>'00000000-0000-4000-8000-000000000142','version_number'=>2,'content_item_version_id'=>'102',
+        'source_sha256'=>str_repeat('c',64),'content'=>['heading'=>'Meet de hoogte opnieuw.']]+$listDelivery;
+    $expected = $entry->get('report_body');
+    $moved = $expected;
+    array_unshift($moved[0]['content'],$list->get('report_body')[0]['content'][0]);
+    $entry->set('report_body',$moved)->save();
+    try { $applyVersion($revision); throw new LogicException('Updated a moved list item by position.'); }
+    catch (RuntimeException $error) { if (!str_contains($error->getMessage(),'moved or changed')) { throw $error; } }
+    if (Entry::find($listId)->get('report_body') !== $moved) { throw new RuntimeException('Rejected list update changed the current entry.'); }
+    $expected[0]['content'][0]['content'][0]['content'][0]['text'] = 'Handmatige toelichting.';
+    $entry->set('report_body',$expected)->save();
+    $expected[0]['content'][0]['content'][1]['content'][0]['content'][0]['content'][0]['text'] = 'Meet de hoogte opnieuw.';
+    if ($applyVersion($revision) !== $listId || Entry::find($listId)->get('report_body') !== $expected) {
+        throw new RuntimeException('A later delivery lost the nested list target after omission.');
+    }
+    echo "Published and updated a nested Bard list item after omitting a preceding sibling.\n";
 } finally {
+    $entry = Entry::findByUri('/inspectiegids/'.$slug.'-lijst',$example->locale());
+    if ($entry && $entry->slug() === $slug.'-lijst') { $entry->delete(); }
     $gridEntry = Entry::findByUri('/inspectiegids/'.$slug.'-grid',$example->locale());
     if ($gridEntry && $gridEntry->slug() === $slug.'-grid') { $gridEntry->delete(); }
     $reportEntry = Entry::findByUri('/inspectiegids/'.$slug.'-bard',$example->locale());

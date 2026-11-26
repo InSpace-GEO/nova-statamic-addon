@@ -766,7 +766,8 @@ function setup(form) {
       if (!handle || marked.has(handle) || handle.includes(':md_link:')) continue;
       const inlineRun = handle.includes(':run:');
       if (node.matches(inline) && (!inlineRun || [...node.children].some(child => normalize(child.textContent) === normalize(node.textContent)))) continue;
-      const tag = inlineRun ? node.closest(blocks)?.localName : node.localName;
+      let tag = inlineRun ? node.closest(blocks)?.localName : node.localName;
+      if (handle.includes(':bard_item:') && tag === 'p' && node.closest('li')) tag = 'li';
       if (handle.includes(':') && !/:(set|grid):/.test(handle) && handle.split(':')[2] !== tag) continue;
       const container = node.closest('[data-nova-field]');
       if (container && container.dataset.novaField !== handle.split(':')[0]) continue;
