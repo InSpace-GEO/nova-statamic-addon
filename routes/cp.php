@@ -57,8 +57,8 @@ Route::post('nova/rules', function (Request $request) {
     $data = $request->validate(['entry' => 'required|string', 'field' => 'required|string']);
     $entry = Entry::find($data['entry']);
     abort_unless($entry && auth()->user()->can('edit', $entry), 403);
-    $editable = $entry->blueprint()->fields()->all()->filter(fn ($f) => NativeField::valueType($f));
-    $valueTypes = $editable->mapWithKeys(fn ($f) => [$f->handle()=>NativeField::valueType($f)])->all();
+    $editable = $entry->blueprint()->fields()->all()->filter(fn ($f) => NativeField::layoutType($f));
+    $valueTypes = $editable->mapWithKeys(fn ($f) => [$f->handle()=>NativeField::layoutType($f)])->all();
     $available = $editable
         ->mapWithKeys(fn ($f) => [$f->handle() => !collect((array)$f->get('validate', []))
             ->flatMap(fn ($rule) => explode('|', (string)$rule))->contains(fn ($rule) => str_starts_with($rule, 'required'))])->all();
@@ -108,6 +108,16 @@ Route::post('nova/rules', function (Request $request) {
         $samples = [];
         foreach ($editable->keys() as $handle) {
             $value = $entry->get($handle);
+            if ($valueTypes[$handle] === 'terms') {
+                $terms = $entry->augmentedValue($handle)->value();
+                if ($terms instanceof \Statamic\Contracts\Query\Builder) { $terms = $terms->get(); }
+                foreach (is_iterable($terms) ? $terms : [$terms] as $term) {
+                    if ($term instanceof \Statamic\Contracts\Taxonomies\Term && $term->url()) {
+                        $samples[$handle][] = ['url'=>$term->url(),'title'=>(string)$term->title()];
+                    }
+                }
+                continue;
+            }
             if ($valueTypes[$handle] === 'url' && is_string($value) && $value !== '') {
                 $value = (string)$entry->augmentedValue($handle)->value();
             }

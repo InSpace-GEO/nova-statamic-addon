@@ -11,7 +11,7 @@ final class LayoutRules
     private static function purposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
         $roles = self::textPurposes($handle,$type,$optional,$valueType);
-        if ($valueType === 'url') { return $roles; }
+        if ($valueType !== 'text') { return $roles; }
         $key = strtolower(str_replace('_','',$handle));
         $sources = match ($key) {
             'title' => ['h1','title'],
@@ -27,6 +27,9 @@ final class LayoutRules
 
     private static function textPurposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
+        if ($valueType === 'terms') {
+            return ['unmapped'=>'Keep example terms'] + ($optional ? ['omit'=>'Omit terms from new entries'] : []);
+        }
         if ($valueType === 'url') {
             return ['unmapped'=>'Keep existing content'] + ($optional ? ['omit'=>'Omit this field from new pages'] : [])
                 + ['link_url'=>'Link URL','custom'=>'Custom purpose'];

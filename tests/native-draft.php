@@ -23,7 +23,7 @@ try {
     $id = DraftWriter::create($dir,$delivery,$plan,$actor->id());
     $draft = Entry::find($id);
     if (!$draft || $draft->published() || $draft->get('body_heading') !== 'Lokale inspectie' || $draft->get('body') !== '0'
-        || $draft->get('afspraak_link') !== 'https://example.org/inspectie?ref=nova'
+        || $draft->get('onderwerpen') !== $example->get('onderwerpen') || $draft->get('afspraak_link') !== 'https://example.org/inspectie?ref=nova'
         || (string)$draft->augmentedValue('afspraak_link')->value() !== 'https://example.org/inspectie?ref=nova'
         || $draft->data()->has('aside_heading') || $draft->get('intro') !== $example->get('intro')
         || $draft->absoluteUrl() !== $delivery['url'] || DraftWriter::create($dir,$delivery,$plan,$actor->id()) !== $id) {

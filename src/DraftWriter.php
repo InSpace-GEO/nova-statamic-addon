@@ -84,6 +84,7 @@ final class DraftWriter
                 continue;
             }
             $writing = array_key_exists($handle,$plan['values']);
+            if (!$writing && $field?->type() === 'terms' && !$field->isRequired()) { continue; }
             $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
             if (!$type
                 || ($writing && ($type !== $expected || ($type === 'url' && !NativeField::validUrl($plan['values'][$handle]))))

@@ -39,7 +39,7 @@ try {
     $delivery['configuration'] = ['id'=>$template,'revision'=>1,'page_type'=>'service','name'=>'Region','groups'=>[],'fields'=>[$field]];
     $delivery['content'] = ['heading'=>'Lokale inspectie'];
     $authority = ['scope'=>$plan['scope'],'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>[$field]]],
-        'targets'=>['heading'=>'body_heading'],'omissions'=>['aside_heading']];
+        'targets'=>['heading'=>'body_heading'],'omissions'=>['aside_heading','onderwerpen']];
     $folder = $dir.'/templates/'.hash('sha256',json_encode([$origin,$site],JSON_THROW_ON_ERROR));
     mkdir($folder,0700,true);
     file_put_contents($folder.'/'.$template.'-1.json',json_encode($authority,JSON_THROW_ON_ERROR));
@@ -98,12 +98,13 @@ try {
     $body = file_get_contents('http://127.0.0.1'.$publicEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
     $events = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
     $publication = end($events)['publication'];
-    if ($publicEntry->status() !== 'published' || !str_contains($body,'Lokale inspectie') || $publicRun() !== $publicId
+    if ($publicEntry->data()->has('onderwerpen') || $example->get('onderwerpen') !== ['inspectie']
+        || $publicEntry->status() !== 'published' || !str_contains($body,'Lokale inspectie') || $publicRun() !== $publicId
         || $publication['url_status'] !== 'final' || $publication['cms_status'] !== 'publish' || $publication['url'] !== $publish['url']) {
         throw new RuntimeException('Published entry, final receipt or guest page differs from delivery.');
     }
     echo "Opt-in publication verified on the anonymous storefront with a final URL receipt and idempotent replay.\n";
-    $publicEntry->set('intro','Handmatig bijgewerkt')->set('aside_heading','Redactionele toevoeging')->save();
+    $publicEntry->set('intro','Handmatig bijgewerkt')->set('aside_heading','Redactionele toevoeging')->set('onderwerpen',['inspectie'])->save();
     $secondVersion = ['id'=>'00000000-0000-4000-8000-000000000092','version_number'=>2,'content_item_version_id'=>'102',
         'source_sha256'=>str_repeat('a',64),'publication_status'=>'draft','content'=>['heading'=>'Nieuwe inspectietitel']]+$publish;
     $applyVersion = static function (array $version) use ($dir,$key,$origin,$site,$actor,$attempt) {
@@ -130,7 +131,7 @@ try {
     $current = Entry::find($publicId);
     $body = file_get_contents('http://127.0.0.1'.$current->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
     if (!str_contains($body,'Nieuwe inspectietitel') || $current->get('intro') !== 'Handmatig bijgewerkt'
-        || $current->get('aside_heading') !== 'Redactionele toevoeging') { throw new RuntimeException('Update lost editor changes.'); }
+        || $current->get('onderwerpen') !== ['inspectie'] || $current->get('aside_heading') !== 'Redactionele toevoeging') { throw new RuntimeException('Update lost editor changes.'); }
     echo "A newer version kept the public entry ID, editor changes and create-only omissions. Stale and foreign versions were refused.\n";
     $guide = Entry::find('128173cd-78e6-4a45-bf9a-000000000009');
     $source = $guide->get('content');

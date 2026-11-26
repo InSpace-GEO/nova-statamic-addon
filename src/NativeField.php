@@ -5,6 +5,11 @@ use Statamic\Fields\Field;
 
 final class NativeField
 {
+    public static function layoutType(Field $field): ?string
+    {
+        return $field->type() === 'terms' ? 'terms' : self::valueType($field);
+    }
+
     public static function valueType(Field $field): ?string
     {
         return match ($field->type()) {

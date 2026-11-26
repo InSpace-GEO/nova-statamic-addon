@@ -680,6 +680,20 @@ function setup(form) {
     const urls = new Map();
     const linkFields = new Set([...field.options].filter(option => option.dataset.valueType === 'url').map(option => option.value));
     for (const [handle, value] of Object.entries(values)) {
+      if (Array.isArray(value)) {
+        if (marked.has(handle) || !value.length) continue;
+        const links = [...region.querySelectorAll('a[href]')].filter(node =>
+          !node.closest('nav,[hidden],[aria-hidden="true"]') && node.getClientRects().length);
+        const matches = value.map(term => links.filter(node =>
+          node.href === new URL(term.url,region.ownerDocument.baseURI).href && normalize(node.textContent) === normalize(term.title)));
+        if (matches.some(nodes => nodes.length !== 1)) continue;
+        const nodes = matches.map(match => match[0]);
+        const parent = nodes[0].parentElement;
+        if (nodes.length === 1) byHandle.set(handle,nodes);
+        else if ([...parent.childNodes].every(child => nodes.includes(child) || (child.nodeType === 3 && !child.textContent.trim()))
+            && nodes.every(node => node.parentElement === parent)) byHandle.set(handle,[parent]);
+        continue;
+      }
       if (/^(seo|meta)_?(title|description)$/i.test(handle)) continue;
       if (linkFields.has(handle)) {
         try {
