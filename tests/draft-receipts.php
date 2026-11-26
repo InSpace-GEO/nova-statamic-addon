@@ -141,33 +141,44 @@ try {
     }
     $expanded = \InSpace\NovaStatamic\MarkdownBlocks::expand(['example'=>['content'=>$mixed],'values'=>['content:heading:h2:1'=>'Nieuwe kop'],'omit_on_create'=>[]]);
     if ($expanded['values']['content'] !== str_replace('## Kop','## Nieuwe kop',$mixed)) { throw new RuntimeException('Changed unrelated Markdown source bytes.'); }
+    $decorated = " ## Eerste ##  \r\n\r\n Tweede\r\n ---\r\n";
+    $changes = ['content:heading:h2:1'=>'Eén','content:heading:h2:2'=>'Twee'];
+    $expanded = \InSpace\NovaStatamic\MarkdownBlocks::expand(['example'=>['content'=>$decorated],'values'=>$changes,'omit_on_create'=>[]]);
+    if ($expanded['values']['content'] !== " ## Eén ##  \r\n\r\n Twee\r\n ---\r\n") { throw new RuntimeException('Changed Markdown heading delimiters or line endings.'); }
     if ($blocks['content:heading:h2:1']['text'] !== 'Lokale dienstverlening') { throw new RuntimeException('Missing example Markdown heading.'); }
     $markdownAuthority = ['scope'=>[$guide->locale(),'inspectiegids','gids',$guide->id()],
         'example'=>\InSpace\NovaStatamic\DraftWriter::captureExample($guide),'targets'=>['heading'=>'content:heading:h2:1'],
         'omissions'=>['content:paragraph:p:1']]+$authority;
+    $markdownAuthority['example']['content'] .= "\n\nControle na afloop\n=================\n\nOude tussenkop\n--------------\n";
+    $markdownAuthority['targets']['check'] = 'content:heading:h1:1';
+    $markdownAuthority['template']['definition']['fields'][] = ['id'=>'check','label'=>'Nacontrole']+$field;
+    $markdownAuthority['omissions'][] = 'content:heading:h2:3';
     file_put_contents($folder.'/'.$template.'-2.json',json_encode($markdownAuthority,JSON_THROW_ON_ERROR));
     $guideDelivery = ['id'=>'00000000-0000-4000-8000-000000000089','url'=>'http://localhost:18752/inspectiegids/'.$slug,
-        'configuration'=>['revision'=>2]+$publish['configuration'],'content'=>['heading'=>'Inspectie & advies [lokaal]']]+$publish;
+        'configuration'=>['revision'=>2,'fields'=>$markdownAuthority['template']['definition']['fields']]+$publish['configuration'],
+        'content'=>['heading'=>'Inspectie & advies [lokaal]','check'=>'Controle & nazorg']]+$publish;
     $guideBytes = json_encode($guideDelivery,JSON_THROW_ON_ERROR);
     $guideId = \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$guideBytes,$actor->id(),$attempt,'"'.hash('sha256',$guideBytes).'"',true);
     $guideEntry = Entry::find($guideId);
     $body = file_get_contents('http://127.0.0.1'.$guideEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
     if (!str_contains($body,'<h2>Inspectie &amp; advies [lokaal]</h2>') || str_contains($body,'De inspecteur bekijkt')
         || !str_contains($body,'<h2>Voorbereiding</h2>') || !str_contains($body,'Houd het inspectiepunt vrij.')
+        || !str_contains($body,'<h1>Controle &amp; nazorg</h1>') || str_contains($guideEntry->get('content'),'--------------') || str_contains($body,'Oude tussenkop')
         || Entry::find($guide->id())->get('content') !== $source) { throw new RuntimeException('Markdown publication changed the wrong block.'); }
     echo "Stored Markdown heading mapping and paragraph omission verified on the public page.\n";
     $editorSource = "Een nieuwe inleiding.\n\n".$guideEntry->get('content')."\n\n> Bewaar deze *redactionele* notitie.\n";
     $guideEntry->set('content',$editorSource)->save();
     $version = ['id'=>'00000000-0000-4000-8000-000000000081','version_number'=>2,'content_item_version_id'=>'102',
-        'source_sha256'=>str_repeat('b',64),'content'=>['heading'=>'Advies <nieuw>']]+$guideDelivery;
+        'source_sha256'=>str_repeat('b',64),'content'=>['heading'=>'Advies <nieuw>','check'=>'Nacontrole']]+$guideDelivery;
     if ($applyVersion($version) !== $guideId || $applyVersion($version) !== $guideId) { throw new RuntimeException('Markdown update changed native identity.'); }
     $guideEntry = Entry::find($guideId);
     $expectedSource = str_replace('## Inspectie &#38; advies &#91;lokaal&#93;','## Advies &#60;nieuw&#62;',$editorSource);
+    $expectedSource = str_replace('Controle &#38; nazorg','Nacontrole',$expectedSource);
     $guest = file_get_contents('http://127.0.0.1'.$guideEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
     if ($guideEntry->get('content') !== $expectedSource || !str_contains($guest,'<h2>Advies &lt;nieuw&gt;</h2>')
         || !str_contains($guest,'<em>redactionele</em>')) { throw new RuntimeException('Markdown update changed surrounding source or rendered markup.'); }
     $third = ['id'=>'00000000-0000-4000-8000-000000000082','version_number'=>3,'content_item_version_id'=>'103',
-        'content'=>['heading'=>'Definitief advies']]+$version;
+        'content'=>['heading'=>'Definitief advies','check'=>'Nacontrole']]+$version;
     foreach ([str_replace('Advies &#60;nieuw&#62;','Gewijzigd',$expectedSource),$expectedSource."\n## Advies &#60;nieuw&#62;\n"] as $conflict) {
         $guideEntry->set('content',$conflict)->save();
         try { $applyVersion($third); throw new LogicException('Changed or duplicate Markdown target was overwritten.'); }

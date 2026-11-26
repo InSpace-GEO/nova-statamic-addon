@@ -24,17 +24,23 @@ final class MarkdownBlocks
             $tag = $node instanceof Heading ? 'h'.$node->getLevel() : 'p';
             $counts[$tag] = ($counts[$tag] ?? 0) + 1;
             $child = $node->firstChild();
-            if (!$child instanceof Text || $child !== $node->lastChild() || $node->getStartLine() !== $node->getEndLine()) { continue; }
+            if (!$child instanceof Text || $child !== $node->lastChild()) { continue; }
             $line = $node->getStartLine()-1;
+            $end = $node->getEndLine()-1;
             $raw = $lines[$line];
             if (str_contains($raw,'{{') || trim($raw) === '') { continue; }
             $prefix = '';
-            if ($node instanceof Heading) {
+            $suffix = '';
+            if ($end !== $line) {
+                if (!$node instanceof Heading || $end !== $line+1 || !preg_match('/^ {0,3}(?:=+|-+)[ \t]*$/D',$lines[$end])) { continue; }
+                $prefix = substr($raw,0,strspn($raw,' '));
+            } elseif ($node instanceof Heading) {
                 if (!preg_match('/^( {0,3}#{1,6}[ \t]+)/',$raw,$match)) { continue; }
                 $prefix = $match[1];
+                if (preg_match('/[ \t]+#+[ \t]*$/D',substr($raw,strlen($prefix)),$closing)) { $suffix = $closing[0]; }
             }
             $id = $handle.':'.($tag === 'p' ? 'paragraph' : 'heading').':'.$tag.':'.$counts[$tag];
-            $fields[$id] = ['tag'=>$tag,'text'=>$child->getLiteral(),'line'=>$line,'prefix'=>$prefix];
+            $fields[$id] = ['tag'=>$tag,'text'=>$child->getLiteral(),'line'=>$line,'end'=>$end,'prefix'=>$prefix,'suffix'=>$suffix];
         }
         return $fields;
     }
@@ -63,11 +69,13 @@ final class MarkdownBlocks
                 $index = $block['line']*2;
                 if ($value === null) {
                     $lines[$index] = '';
+                    $lines[$block['end']*2] = '';
                     continue;
                 }
                 if (preg_match('/[\x00-\x1f\x7f]/',$value)) { throw new RuntimeException('A Markdown block needs a single line of text.'); }
+                if ($block['end'] !== $block['line'] && $value === '') { throw new RuntimeException('An underlined Markdown heading needs a nonempty replacement.'); }
                 $literal = preg_replace_callback('/^[ ]|[ ]$|[!-\/:-@\[-`{-~]/',fn ($m)=>'&#'.ord($m[0]).';',$value);
-                $lines[$index] = $block['prefix'].$literal;
+                $lines[$index] = $block['prefix'].$literal.$block['suffix'];
                 $plan['markdown_updates'][$handle][$key] = ['design'=>$design,'tag'=>$block['tag'],'literal'=>$literal];
                 $plan['markdown_targets'][$handle][$key] = ['design'=>$design,'tag'=>$block['tag'],
                     'hash'=>hash('sha256',$lines[$index]),'line'=>$block['line']];
@@ -113,7 +121,7 @@ final class MarkdownBlocks
                     ? ($candidates[$target['line']] ?? null)
                     : (!empty($target['unique']) && count($candidates) === 1 ? reset($candidates) : null);
                 if (!$block) { throw new RuntimeException('The mapped Markdown block moved, changed or became ambiguous.'); }
-                $lines[2*$block['line']] = $block['prefix'].$update['literal'];
+                $lines[2*$block['line']] = $block['prefix'].$update['literal'].$block['suffix'];
                 $saved['targets'][$key]['line'] = $block['line'];
                 $saved['targets'][$key]['hash'] = hash('sha256',$lines[2*$block['line']]);
             }

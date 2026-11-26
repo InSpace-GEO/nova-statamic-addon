@@ -7,6 +7,7 @@ title: Inspectie aan huis
 
 De inspecteur bekijkt de leiding met een camera.
 
-## Voorbereiding
+Voorbereiding
+-------------
 
 Houd het inspectiepunt vrij.
