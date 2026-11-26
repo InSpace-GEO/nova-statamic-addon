@@ -4,6 +4,8 @@ namespace InSpace\NovaStatamic;
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
 use League\CommonMark\Extension\CommonMark\Node\Block\Heading;
+use League\CommonMark\Extension\CommonMark\Node\Block\ListBlock;
+use League\CommonMark\Extension\CommonMark\Node\Block\ListItem;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\Node\Block\Paragraph;
@@ -22,6 +24,24 @@ final class MarkdownBlocks
         $lines = preg_split('/\r\n|\n|\r/',$source);
         $fields = $counts = [];
         foreach ($document->children() as $node) {
+            if ($node instanceof ListBlock) {
+                foreach ($node->iterator() as $item) {
+                    if (!$item instanceof ListItem) { continue; }
+                    $paragraph = $item->firstChild();
+                    if (!$paragraph instanceof Paragraph || $paragraph !== $item->lastChild()
+                        || $paragraph->getStartLine() !== $paragraph->getEndLine() || $item->getStartLine() !== $paragraph->getStartLine()) { continue; }
+                    $child = $paragraph->firstChild();
+                    if (!$child instanceof Text || $child !== $paragraph->lastChild()) { continue; }
+                    $line = $item->getStartLine()-1;
+                    $raw = $lines[$line];
+                    if (!preg_match('/^([ \t]*(?:[-+*]|[0-9]{1,9}[.)])[ \t]+)(\S.*?)([ \t]*)$/D',$raw,$parts)
+                        || str_contains($raw,'{{') || preg_match('/^\[[ xX]\]/',$parts[2])) { continue; }
+                    $counts['li'] = ($counts['li'] ?? 0)+1;
+                    $fields[$handle.':list_item:li:'.$counts['li']] = ['tag'=>'li','text'=>$child->getLiteral(),
+                        'line'=>$line,'end'=>$line,'prefix'=>$parts[1],'suffix'=>$parts[3]];
+                }
+                continue;
+            }
             if (!$node instanceof Heading && !$node instanceof Paragraph) { continue; }
             $tag = $node instanceof Heading ? 'h'.$node->getLevel() : 'p';
             $counts[$tag] = ($counts[$tag] ?? 0) + 1;
@@ -127,6 +147,7 @@ final class MarkdownBlocks
             $design = hash('sha256',$source);
             $lines = preg_split('/(\r\n|\r|\n)/',$source,-1,PREG_SPLIT_DELIM_CAPTURE);
             $links = [];
+            $removedLines = [];
             foreach ($changes as $key=>$value) {
                 if (!isset($blocks[$key])) { throw new RuntimeException('A synchronized Markdown block is missing.'); }
                 $block = $blocks[$key];
@@ -137,6 +158,10 @@ final class MarkdownBlocks
                     continue;
                 }
                 if ($value === null) {
+                    if ($block['tag'] === 'li' && isset($lines[$index+1])) {
+                        $lines[$index+1] = '';
+                        $removedLines[$block['line']] = true;
+                    }
                     $lines[$index] = '';
                     $lines[$block['end']*2] = '';
                     continue;
@@ -163,6 +188,16 @@ final class MarkdownBlocks
             }
             $plan['values'][$handle] = implode('',$lines);
             if (!empty($plan['markdown_targets'][$handle])) {
+                if ($removedLines) {
+                    $positions = [];
+                    $nextLine = 0;
+                    for ($line=0;$line*2<count($lines);++$line) {
+                        $positions[$line] = $nextLine;
+                        if (!isset($removedLines[$line])) { ++$nextLine; }
+                    }
+                    foreach ($plan['markdown_targets'][$handle] as &$target) { $target['line'] = $positions[$target['line']]; }
+                    unset($target);
+                }
                 $plan['markdown_targets'][$handle] = self::trackLines($plan['markdown_targets'][$handle],$lines,hash('sha256',$plan['values'][$handle]));
             }
             $plan['markdown_fields'][] = $handle;

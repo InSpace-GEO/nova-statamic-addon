@@ -165,6 +165,14 @@ try {
     }
     $expanded = \InSpace\NovaStatamic\MarkdownBlocks::expand(['example'=>['content'=>$mixed],'values'=>['content:heading:h2:1'=>'Nieuwe kop'],'omit_on_create'=>[]]);
     if ($expanded['values']['content'] !== str_replace('## Kop','## Nieuwe kop',$mixed)) { throw new RuntimeException('Changed unrelated Markdown source bytes.'); }
+    $listSource = "3) Eerste\r\n4) Tweede\r\n5) Derde\r\n\r\n- [ ] Redactionele taak\r\n- *Behouden*\r\n";
+    $listPlan = \InSpace\NovaStatamic\MarkdownBlocks::expand(['example'=>['content'=>$listSource],
+        'values'=>['content:list_item:li:2'=>'Herzien'],'omit_on_create'=>['content:list_item:li:1']]);
+    if ($listPlan['values']['content'] !== str_replace(["3) Eerste\r\n","4) Tweede"],['','4) Herzien'],$listSource)
+        || $listPlan['markdown_targets']['content']['content:list_item:li:2']['line'] !== 0
+        || count(\InSpace\NovaStatamic\MarkdownBlocks::discover('content',$listSource)) !== 3) {
+        throw new RuntimeException('Markdown checklist numbering, line endings or task markup changed.');
+    }
     $decorated = " ## Eerste ##  \r\n\r\n Tweede\r\n ---\r\n";
     $caption = 'content:md_link:a:p:1';
     $imageKey = 'content:md_image:img:p:1';
@@ -190,6 +198,10 @@ try {
     $markdownAuthority['omissions'][] = 'content:heading:h2:3';
     $markdownAuthority['example']['content'] .= "\nLees [het advies](/advies \"Overzicht\") voor uitleg.\n";
     $markdownAuthority['example']['content'] .= "\n\n![Maat](/assets/maat.png \"Diameters\")\n";
+    $markdownAuthority['example']['content'] .= "\n- Overslaan bij aanleg\n- Controleer de camera\n- Bewaar deze notitie\n";
+    $markdownAuthority['targets']['item'] = 'content:list_item:li:2';
+    $markdownAuthority['omissions'][] = 'content:list_item:li:1';
+    $markdownAuthority['template']['definition']['fields'][] = ['id'=>'item','label'=>'Controlepunt','required'=>false]+$field;
     $links = array_filter(\InSpace\NovaStatamic\MarkdownBlocks::discover('content',$markdownAuthority['example']['content']),fn ($b)=>isset($b['part']));
     [$caption,$href,$alt,$image] = array_keys($links);
     foreach (['caption'=>[$caption,'text'],'href'=>[$href,'url'],'alt'=>[$alt,'text'],'image'=>[$image,'url']] as $id=>[$target,$type]) {
@@ -199,12 +211,13 @@ try {
     file_put_contents($folder.'/'.$template.'-2.json',json_encode($markdownAuthority,JSON_THROW_ON_ERROR));
     $guideDelivery = ['id'=>'00000000-0000-4000-8000-000000000089','url'=>'http://localhost:18752/inspectiegids/'.$slug,
         'configuration'=>['revision'=>2,'fields'=>$markdownAuthority['template']['definition']['fields']]+$publish['configuration'],
-        'content'=>['heading'=>'Inspectie & advies [lokaal]','check'=>'Controle & nazorg','caption'=>'advies & uitleg','href'=>'https://example.test/advies','alt'=>'Maat & vorm','image'=>'https://example.test/buis.png']]+$publish;
+        'content'=>['item'=>'Kalibreer de camera','heading'=>'Inspectie & advies [lokaal]','check'=>'Controle & nazorg','caption'=>'advies & uitleg','href'=>'https://example.test/advies','alt'=>'Maat & vorm','image'=>'https://example.test/buis.png']]+$publish;
     $guideBytes = json_encode($guideDelivery,JSON_THROW_ON_ERROR);
     $guideId = \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$guideBytes,$actor->id(),$attempt,'"'.hash('sha256',$guideBytes).'"',true);
     $guideEntry = Entry::find($guideId);
     $body = file_get_contents('http://127.0.0.1'.$guideEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
-    if (!str_contains($body,'<h2>Inspectie &amp; advies [lokaal]</h2>') || str_contains($body,'De inspecteur bekijkt')
+    if (!str_contains($body,'<li>Kalibreer de camera</li>') || str_contains($body,'Overslaan bij aanleg') || !str_contains($body,'<li>Bewaar deze notitie</li>')
+        || !str_contains($body,'<h2>Inspectie &amp; advies [lokaal]</h2>') || str_contains($body,'De inspecteur bekijkt')
         || !str_contains($body,'<h2>Voorbereiding</h2>') || !str_contains($body,'Houd het inspectiepunt vrij.')
         || !str_contains($body,'<h1>Controle &amp; nazorg</h1>') || str_contains($guideEntry->get('content'),'--------------') || str_contains($body,'Oude tussenkop')
         || !str_contains($body,'href="https://example.test/advies" title="Overzicht">advies &amp; uitleg</a> voor uitleg.')
@@ -214,10 +227,11 @@ try {
     $editorSource = "Een nieuwe inleiding.\n\n".$guideEntry->get('content')."\n\n> Bewaar deze *redactionele* notitie.\n";
     $guideEntry->set('content',$editorSource)->save();
     $version = ['id'=>'00000000-0000-4000-8000-000000000081','version_number'=>2,'content_item_version_id'=>'102',
-        'source_sha256'=>str_repeat('b',64),'content'=>['heading'=>'Advies <nieuw>','check'=>'Nacontrole','href'=>'https://example.test/nieuw','image'=>'https://example.test/nieuw.png']]+$guideDelivery;
+        'source_sha256'=>str_repeat('b',64),'content'=>['item'=>'Test de camera','heading'=>'Advies <nieuw>','check'=>'Nacontrole','href'=>'https://example.test/nieuw','image'=>'https://example.test/nieuw.png']]+$guideDelivery;
     if ($applyVersion($version) !== $guideId || $applyVersion($version) !== $guideId) { throw new RuntimeException('Markdown update changed native identity.'); }
     $guideEntry = Entry::find($guideId);
     $expectedSource = str_replace('## Inspectie &#38; advies &#91;lokaal&#93;','## Advies &#60;nieuw&#62;',$editorSource);
+    $expectedSource = str_replace('- Kalibreer de camera','- Test de camera',$expectedSource);
     $expectedSource = str_replace('Controle &#38; nazorg','Nacontrole',$expectedSource);
     $expectedSource = str_replace('https://example.test/advies','https://example.test/nieuw',$expectedSource);
     $expectedSource = str_replace('https://example.test/buis.png','https://example.test/nieuw.png',$expectedSource);

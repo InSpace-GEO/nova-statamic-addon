@@ -92,6 +92,7 @@ Route::post('nova/rules', function (Request $request) {
             foreach (\InSpace\NovaStatamic\MarkdownBlocks::discover($field->handle(),$source) as $key=>$block) {
                 $blocks[$key] = $block['text'];
                 $kind = isset($block['part']) ? ($block['part'] === 'url' ? 'Link URL' : 'Link text') : strtoupper($block['tag']);
+                if ($block['tag'] === 'li') { $kind = 'List item'; }
                 if (!empty($block['image'])) { $kind = $block['part'] === 'url' ? 'Image URL' : 'Image description'; }
                 $templateLabels[$key] = $field->display().' · '.$kind.' · Line '.($block['line']+1);
                 $labels[$key] = $templateLabels[$key].' · '.mb_strimwidth($block['label'] ?? $block['text'],0,64,'…');
