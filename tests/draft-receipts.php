@@ -156,6 +156,42 @@ try {
         || !str_contains($body,'<h2>Voorbereiding</h2>') || !str_contains($body,'Houd het inspectiepunt vrij.')
         || Entry::find($guide->id())->get('content') !== $source) { throw new RuntimeException('Markdown publication changed the wrong block.'); }
     echo "Stored Markdown heading mapping and paragraph omission verified on the public page.\n";
+    $editorSource = "Een nieuwe inleiding.\n\n".$guideEntry->get('content')."\n\n> Bewaar deze *redactionele* notitie.\n";
+    $guideEntry->set('content',$editorSource)->save();
+    $version = ['id'=>'00000000-0000-4000-8000-000000000081','version_number'=>2,'content_item_version_id'=>'102',
+        'source_sha256'=>str_repeat('b',64),'content'=>['heading'=>'Advies <nieuw>']]+$guideDelivery;
+    if ($applyVersion($version) !== $guideId || $applyVersion($version) !== $guideId) { throw new RuntimeException('Markdown update changed native identity.'); }
+    $guideEntry = Entry::find($guideId);
+    $expectedSource = str_replace('## Inspectie &#38; advies &#91;lokaal&#93;','## Advies &#60;nieuw&#62;',$editorSource);
+    $guest = file_get_contents('http://127.0.0.1'.$guideEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    if ($guideEntry->get('content') !== $expectedSource || !str_contains($guest,'<h2>Advies &lt;nieuw&gt;</h2>')
+        || !str_contains($guest,'<em>redactionele</em>')) { throw new RuntimeException('Markdown update changed surrounding source or rendered markup.'); }
+    $third = ['id'=>'00000000-0000-4000-8000-000000000082','version_number'=>3,'content_item_version_id'=>'103',
+        'content'=>['heading'=>'Definitief advies']]+$version;
+    foreach ([str_replace('Advies &#60;nieuw&#62;','Gewijzigd',$expectedSource),$expectedSource."\n## Advies &#60;nieuw&#62;\n"] as $conflict) {
+        $guideEntry->set('content',$conflict)->save();
+        try { $applyVersion($third); throw new LogicException('Changed or duplicate Markdown target was overwritten.'); }
+        catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'mapped Markdown block')) { throw $e; } }
+        $guideEntry = Entry::find($guideId);
+        if ($guideEntry->get('content') !== $conflict) { throw new RuntimeException('Failed Markdown update changed entry content.'); }
+    }
+    $guideEntry->set('content',$expectedSource)->save();
+    $journal = $dir.'/drafts/'.hash('sha256',json_encode([$guide->locale(),$third['url']],JSON_THROW_ON_ERROR));
+    $reservation = json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR);
+    $writePlan = \InSpace\NovaStatamic\DeliveryPlan::resolve($dir,$origin,$site,$third);
+    \InSpace\NovaStatamic\MarkdownBlocks::updatedValues($writePlan,['content'=>$expectedSource],$reservation,$checkpoint);
+    if ($applyVersion($third) !== $guideId || !str_contains(Entry::find($guideId)->get('content'),'## Definitief advies')) {
+        throw new RuntimeException('Markdown delivery did not recover after target repair.');
+    }
+    $reservation['pending'] = [$site,$third['url_id'],$third['id'],$third['content_item_version_id'],$third['source_sha256']];
+    $reservation['before'] = hash('sha256',json_encode([true,['content'=>$expectedSource]],JSON_THROW_ON_ERROR));
+    $reservation['pending_markdown'] = $checkpoint;
+    file_put_contents($journal,json_encode($reservation,JSON_THROW_ON_ERROR));
+    if (\InSpace\NovaStatamic\DraftWriter::create($dir.'/drafts',$third,$writePlan,$actor->id(),true,$updated,true) !== $guideId ||
+        isset(json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR)['pending'])) {
+        throw new RuntimeException('Could not recover an already applied Markdown version.');
+    }
+    echo "Later Markdown deliveries preserved editorial source bytes, escaped mapped text and rejected conflicting targets.\n";
     $steps = Entry::find('128173cd-78e6-4a45-bf9a-000000000010');
     $originalRows = $steps->get('stappen');
     $parent = $steps->blueprint()->fields()->all()->get('stappen');

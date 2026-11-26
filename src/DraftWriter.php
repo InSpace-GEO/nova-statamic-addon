@@ -112,6 +112,9 @@ final class DraftWriter
                 if (Entry::findByUri($candidate->uri(),$locale)) { throw new RuntimeException('The destination URL is already in use.'); }
                 $record = ['id'=>(string)Str::uuid(),'identity'=>$identity,'owner'=>$owner,'version'=>$delivery['version_number']];
                 if (!empty($plan['bard_targets'])) { $record['bard_targets'] = $plan['bard_targets']; }
+                foreach ($plan['markdown_targets'] ?? [] as $handle=>$targets) {
+                    $record['markdown'][$handle] = ['digest'=>hash('sha256',$plan['values'][$handle]),'targets'=>$targets];
+                }
                 foreach ($plan['bard_fields'] ?? [] as $parent) {
                     $record['bard_digests'][$parent] = hash('sha256',json_encode($plan['values'][$parent],JSON_THROW_ON_ERROR));
                 }
@@ -140,9 +143,7 @@ final class DraftWriter
                     || (($publish || $existing->published()) && !$actor->can('publish',$existing))) {
                     throw new RuntimeException('The native update target or posting permission changed.');
                 }
-                if (!empty($plan['markdown_fields'])) {
-                    throw new RuntimeException('Updating structured fields requires an existing-entry mapping.');
-                }
+                $plan['values'] = MarkdownBlocks::updatedValues($plan,$existing->data()->all(),$record,$markdown);
                 $plan['values'] = BardFields::updatedValues($plan,$existing->data()->all(),$record);
                 $plan['values'] = ReplicatorFields::updatedValues($plan,$existing->data()->all(),$observed);
                 $changes = array_filter($plan['values'],fn ($value,$handle) => $existing->get($handle) !== $value,ARRAY_FILTER_USE_BOTH);
@@ -158,6 +159,7 @@ final class DraftWriter
                     if (!isset($record['pending'])) {
                         $record['pending'] = $identity;
                         $record['before'] = $before;
+                        if (!empty($plan['markdown_updates'])) { $record['pending_markdown'] = $markdown; }
                         foreach ($plan['bard_updates'] ?? [] as $parent=>$updates) {
                             $record['pending_bard'][$parent] = hash('sha256',json_encode($plan['values'][$parent],JSON_THROW_ON_ERROR));
                         }
@@ -172,7 +174,8 @@ final class DraftWriter
                 foreach ($plan['values'] as $handle=>$value) {
                     if ($saved->get($handle) !== $value) { throw new RuntimeException('Cannot verify the updated field.'); }
                 }
-                unset($record['pending'],$record['before'],$record['pending_bard']);
+                unset($record['pending'],$record['before'],$record['pending_bard'],$record['pending_markdown']);
+                if ($markdown) { $record['markdown'] = $markdown; }
                 foreach ($plan['bard_updates'] ?? [] as $parent=>$changes) {
                     $record['bard_digests'][$parent] = hash('sha256',json_encode($plan['values'][$parent],JSON_THROW_ON_ERROR));
                     foreach ($changes as $key=>$change) { $record['bard_targets'][$parent][$key]['hash'] = hash('sha256',$change['value']); }
@@ -193,6 +196,7 @@ final class DraftWriter
                 if (empty($record['committed'])) { self::store($path,$record + ['committed'=>true]); }
                 $updated = $record['updated'] ?? false;
                 if ($updated) {
+                    $plan['values'] = MarkdownBlocks::updatedValues($plan,$existing->data()->all(),$record);
                     $plan['values'] = BardFields::updatedValues($plan,$existing->data()->all(),$record);
                     $expectedValues = ReplicatorFields::updatedValues($plan,$existing->data()->all());
                 }
