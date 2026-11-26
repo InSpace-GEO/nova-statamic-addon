@@ -86,14 +86,18 @@ try {
     echo "Receipt retries replayed both events around one verified native draft.\n";
     $publish = ['id'=>'00000000-0000-4000-8000-000000000088','url'=>$delivery['url'].'-public','publication_status'=>'publish']+$delivery;
     $publicBytes = json_encode($publish,JSON_THROW_ON_ERROR);
-    $publicRun = fn () => \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$publicBytes,$actor->id(),$attempt,'"'.hash('sha256',$publicBytes).'"',true);
+    $publicRun = fn (&$receipt = null) => \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$publicBytes,$actor->id(),$attempt,'"'.hash('sha256',$publicBytes).'"',true,$receipt);
     $settings = ['operation'=>'save','base_url'=>$origin,'site_id'=>$site,'posting_user_id'=>$actor->id()];
     \InSpace\NovaStatamic\Connection::handle($dir,$key,$settings);
     try { $publicRun(); throw new LogicException('Draft-only connection accepted a live publication.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'limited to draft')) { throw $e; } }
     \InSpace\NovaStatamic\Connection::handle($dir,$key,$settings+['publication_mode'=>'delivery']);
     file_put_contents($dir.'/history.snapshot',$publicBytes);
-    $publicId = $publicRun();
+    $publicId = $publicRun($confirmed);
+    if ($confirmed['cms_status'] !== 'publish' || (string)$confirmed['native']['id'] !== (string)$publicId
+        || $publicRun($replayed) !== $publicId || $replayed !== $confirmed) {
+        throw new RuntimeException('The worker result did not retain the acknowledged native publication on replay.');
+    }
     $publicEntry = Entry::find($publicId);
     $body = file_get_contents('http://127.0.0.1'.$publicEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
     $events = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
