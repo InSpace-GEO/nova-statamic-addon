@@ -498,6 +498,18 @@ try {
         throw new RuntimeException('A withdrawn attempt lost its evidence or resent a receipt.');
     }
     echo "A withdrawn attempt retained its snapshot and pending receipt without resending.\n";
+    $conflict = ['id'=>'00000000-0000-4000-8000-0000000000cc','url'=>$delivery['url'].'-conflict']+$delivery;
+    touch($historyFile.'.conflict');
+    try { $applyVersion($conflict); throw new LogicException('Accepted a conflicting receipt.'); }
+    catch (\InSpace\NovaStatamic\ServiceReadError $e) { if ($e->getCode() !== 409) { throw $e; } }
+    $confirmedId = $applyVersion($conflict);
+    $history = json_decode(file_get_contents($historyFile),true,flags:JSON_THROW_ON_ERROR);
+    $events = array_values(array_filter($history,fn ($event)=>$event['delivery_id'] === $conflict['id']));
+    if (array_column($events,'kind') !== ['received_complete','publication_succeeded','publication_succeeded']
+        || $events[1] !== $events[2] || (string)$confirmedId !== $events[1]['publication']['native']['id']) {
+        throw new RuntimeException('Resolving the receipt conflict changed the saved native identity or receipt.');
+    }
+    echo "A conflict after the native save retained the same page and receipt on resume.\n";
     $storage = $dir.'/http-storage';
     $private = $storage.'/app/private/nova-connection';
     foreach (['framework/views','framework/cache/data','framework/sessions','logs'] as $path) {
@@ -547,6 +559,10 @@ try {
             throw new RuntimeException('The receipt did not match the mapped Statamic draft on disk.');
         }
         $state = \InSpace\NovaStatamic\Connection::handle($private,(string)config('app.key'),[]);
+        $blocked = array_column($state['failed_deliveries'],null,'id')['00000000-0000-4000-8000-0000000000dc'] ?? [];
+        if (($blocked['block_reason'] ?? null) !== 'remote_identity_conflict' || !$blocked['blocked'] || $blocked['failures'] !== 1) {
+            throw new RuntimeException('HTTP 412 did not block the conflicting delivery on its first fetch.');
+        }
         $goneId = '00000000-0000-4000-8000-0000000000de';
         $goneLogs = array_values(array_filter($state['log'],fn ($row)=>$row['id'] === $goneId));
         if (count($goneLogs) !== 1 || $goneLogs[0]['message'] !== 'Delivery superseded by posting-service (HTTP 410)'
@@ -559,6 +575,8 @@ try {
         proc_close($web);
     }
 } finally {
+    $conflictPage = Entry::findByUri('/werkgebieden/'.$slug.'-conflict',$example->locale());
+    if ($conflictPage && !$conflictPage->published() && $conflictPage->slug() === $slug.'-conflict') { $conflictPage->delete(); }
     // The HTTP worker used an independent Stache cache, so the parent may not see this draft.
     $webFile = base_path('content/collections/werkgebieden/'.$slug.'-http.md');
     if (is_file($webFile) && \Statamic\Facades\YAML::file($webFile)->parse()['published'] === false) { unlink($webFile); }
