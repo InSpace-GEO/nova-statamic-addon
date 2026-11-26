@@ -84,9 +84,10 @@ Route::post('nova/rules', function (Request $request) {
             if ($field->type() !== 'markdown' || !is_string($source = $entry->get($field->handle()))) { continue; }
             foreach (\InSpace\NovaStatamic\MarkdownBlocks::discover($field->handle(),$source) as $key=>$block) {
                 $blocks[$key] = $block['text'];
-                $labels[$key] = $field->display().' · '.strtoupper($block['tag']).' · '.mb_strimwidth($block['text'],0,64,'…');
+                $kind = isset($block['part']) ? ($block['part'] === 'url' ? 'Link URL' : 'Link text') : strtoupper($block['tag']);
+                $labels[$key] = $field->display().' · '.$kind.' · '.mb_strimwidth($block['label'] ?? $block['text'],0,64,'…');
                 $available[$key] = true;
-                $valueTypes[$key] = 'text';
+                $valueTypes[$key] = ($block['part'] ?? '') === 'url' ? 'url' : 'text';
             }
         }
         if ($request->input('operation') === 'read' && !isset($available[$data['field']])) {

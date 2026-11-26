@@ -4,6 +4,7 @@ namespace InSpace\NovaStatamic;
 use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
 use League\CommonMark\Extension\CommonMark\Node\Block\Heading;
+use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\Node\Block\Paragraph;
 use League\CommonMark\Node\Inline\Text;
 use League\CommonMark\Parser\MarkdownParser;
@@ -24,8 +25,17 @@ final class MarkdownBlocks
             $tag = $node instanceof Heading ? 'h'.$node->getLevel() : 'p';
             $counts[$tag] = ($counts[$tag] ?? 0) + 1;
             $child = $node->firstChild();
-            if (!$child instanceof Text || $child !== $node->lastChild()) { continue; }
             $line = $node->getStartLine()-1;
+            if ($node->getEndLine() === $line+1 && !str_contains($lines[$line],'{{')) {
+                $link = self::inlineLink($node,$lines[$line]);
+                if ($link) {
+                    $id = "$handle:md_link:a:".$tag.':'.$counts[$tag];
+                    $fields[$id] = ['part'=>'label','text'=>$link['label']]+$link+['tag'=>$tag,'line'=>$line];
+                    $fields[$id.':url'] = ['part'=>'url','text'=>$link['url']]+$link+['tag'=>$tag,'line'=>$line];
+                    continue;
+                }
+            }
+            if (!$child instanceof Text || $child !== $node->lastChild()) { continue; }
             $end = $node->getEndLine()-1;
             $raw = $lines[$line];
             if (str_contains($raw,'{{') || trim($raw) === '') { continue; }
@@ -43,6 +53,48 @@ final class MarkdownBlocks
             $fields[$id] = ['tag'=>$tag,'text'=>$child->getLiteral(),'line'=>$line,'end'=>$end,'prefix'=>$prefix,'suffix'=>$suffix];
         }
         return $fields;
+    }
+
+    /** Confirm the exact byte span of one inline link against the parsed Markdown. */
+    private static function inlineLink($node,string $raw): ?array
+    {
+        $link = null;
+        foreach ($node->children() as $child) {
+            if ($child instanceof Text) { continue; }
+            if (!$child instanceof Link || $link || !$child->firstChild() instanceof Text || $child->firstChild() !== $child->lastChild()) { return null; }
+            $link = $child;
+        }
+        if (!$link || preg_match_all('~\[([^\[\]\\\\]+)\]\(([^()\s<>\\\\]+)(\s+"[^"\\\\]*")?\)~u',$raw,$matches,PREG_SET_ORDER | PREG_OFFSET_CAPTURE) !== 1) { return null; }
+        $m = $matches[0];
+        [$whole,$start] = $m[0];
+        $label = $link->firstChild()->getLiteral();
+        $url = $link->getUrl();
+        if (html_entity_decode($m[1][0],ENT_QUOTES|ENT_HTML5,'UTF-8') !== $label || html_entity_decode($m[2][0],ENT_QUOTES|ENT_HTML5,'UTF-8') !== $url
+            || !(NativeField::validUrl($url) || (str_starts_with($url,'/') && !str_starts_with($url,'//') && !preg_match('/[\s{}<>]/',$url)))) { return null; }
+        return ['label'=>$label,'url'=>$url,'before'=>substr($raw,0,$start),'after'=>substr($raw,$start+strlen($whole)),
+            'rawLabel'=>$m[1][0],'rawUrl'=>$m[2][0],'title'=>$m[3][0] ?? ''];
+    }
+
+    private static function literal(string $value): string
+    {
+        if (preg_match('/[\x00-\x1f\x7f]/',$value)) { throw new RuntimeException('A Markdown block needs a single line of text.'); }
+        return preg_replace_callback('/^[ ]|[ ]$|[!-\/:-@\[-`{-~]/',fn ($m)=>'&#'.ord($m[0]).';',$value);
+    }
+
+    private static function writeLink(array $block,array $parts): string
+    {
+        if (array_key_exists('label',$parts) && $parts['label'] === '') { throw new RuntimeException('A mapped Markdown link label needs nonempty text.'); }
+        $label = array_key_exists('label',$parts) ? self::literal($parts['label'] ?? '') : $block['rawLabel'];
+        if ($label === '' && isset($parts['url'])) { throw new RuntimeException('A mapped Markdown link URL needs link text.'); }
+        $url = $block['rawUrl'] ?? null;
+        if (array_key_exists('url',$parts)) {
+            $value = $parts['url'];
+            if ($value !== null && !NativeField::validUrl($value)) { throw new RuntimeException('Invalid URL for a Markdown link.'); }
+            $url = $value === null ? null : strtr(htmlspecialchars($value,ENT_QUOTES,'UTF-8'),['('=>'&#40;',')'=>'&#41;']);
+            if ($url === null && !array_key_exists('label',$parts)) { $label = self::literal($block['label']); }
+        }
+        $inner = $label !== '' && $url !== null ? '['.$label.']('.$url.$block['title'].')' : $label;
+        return $block['before'].$inner.$block['after'];
     }
 
     /** Resolve block writes against the synchronized source before changing any line positions. */
@@ -63,22 +115,40 @@ final class MarkdownBlocks
             $blocks = self::discover($handle,$source);
             $design = hash('sha256',$source);
             $lines = preg_split('/(\r\n|\r|\n)/',$source,-1,PREG_SPLIT_DELIM_CAPTURE);
+            $links = [];
             foreach ($changes as $key=>$value) {
                 if (!isset($blocks[$key])) { throw new RuntimeException('A synchronized Markdown block is missing.'); }
                 $block = $blocks[$key];
                 $index = $block['line']*2;
+                if (isset($block['part'])) {
+                    $id = $block['part'] === 'url' ? substr($key,0,-4) : $key;
+                    $links[$id][$block['part']] = $value;
+                    continue;
+                }
                 if ($value === null) {
                     $lines[$index] = '';
                     $lines[$block['end']*2] = '';
                     continue;
                 }
-                if (preg_match('/[\x00-\x1f\x7f]/',$value)) { throw new RuntimeException('A Markdown block needs a single line of text.'); }
                 if ($block['end'] !== $block['line'] && $value === '') { throw new RuntimeException('An underlined Markdown heading needs a nonempty replacement.'); }
-                $literal = preg_replace_callback('/^[ ]|[ ]$|[!-\/:-@\[-`{-~]/',fn ($m)=>'&#'.ord($m[0]).';',$value);
+                $literal = self::literal($value);
                 $lines[$index] = $block['prefix'].$literal.$block['suffix'];
                 $plan['markdown_updates'][$handle][$key] = ['design'=>$design,'tag'=>$block['tag'],'literal'=>$literal];
                 $plan['markdown_targets'][$handle][$key] = ['design'=>$design,'tag'=>$block['tag'],
                     'hash'=>hash('sha256',$lines[$index]),'line'=>$block['line']];
+            }
+            foreach ($links as $id=>$parts) {
+                $block = $blocks[$id];
+                $line = $block['line'];
+                $lines[2*$line] = self::writeLink($block,$parts);
+                $updates = array_filter($parts,static fn ($value)=>$value !== null);
+                if (!$updates) { continue; }
+                $plan['markdown_updates'][$handle][$id] = ['design'=>$design,'parts'=>$updates];
+                $target = ['tag'=>$block['tag'],'line'=>$line,'design'=>$design,'hash'=>hash('sha256',$lines[2*$line])];
+                if (array_key_exists('url',$parts) && $parts['url'] === null) {
+                    $target['unlinked'] = ['before'=>$block['before'],'after'=>$block['after']];
+                }
+                $plan['markdown_targets'][$handle][$id] = $target;
             }
             $plan['values'][$handle] = implode('',$lines);
             if (!empty($plan['markdown_targets'][$handle])) {
@@ -113,7 +183,7 @@ final class MarkdownBlocks
             }
             foreach ($updates as $key=>$update) {
                 $target = $saved['targets'][$key] ?? null;
-                if (!$target || $target['design'] !== $update['design'] || $update['literal'] === '') {
+                if (!$target || $target['design'] !== $update['design'] || ($update['literal'] ?? null) === '' || ($update['parts']['label'] ?? null) === '') {
                     throw new RuntimeException('The Markdown block has no matching saved mapping or needs a nonempty replacement.');
                 }
                 $candidates = $matches[$target['tag']][$target['hash']] ?? [];
@@ -121,7 +191,13 @@ final class MarkdownBlocks
                     ? ($candidates[$target['line']] ?? null)
                     : (!empty($target['unique']) && count($candidates) === 1 ? reset($candidates) : null);
                 if (!$block) { throw new RuntimeException('The mapped Markdown block moved, changed or became ambiguous.'); }
-                $lines[2*$block['line']] = $block['prefix'].$update['literal'].$block['suffix'];
+                if (isset($update['parts'])) {
+                    $link = $target['unlinked'] ?? $block;
+                    if (!isset($link['before']) || (isset($target['unlinked']) && isset($update['parts']['url']))) {
+                        throw new RuntimeException('The Markdown link structure changed. Review its mapping.');
+                    }
+                    $lines[2*$block['line']] = self::writeLink($link,$update['parts']);
+                } else { $lines[2*$block['line']] = $block['prefix'].$update['literal'].$block['suffix']; }
                 $saved['targets'][$key]['line'] = $block['line'];
                 $saved['targets'][$key]['hash'] = hash('sha256',$lines[2*$block['line']]);
             }

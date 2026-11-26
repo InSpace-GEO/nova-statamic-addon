@@ -143,6 +143,10 @@ try {
     $expanded = \InSpace\NovaStatamic\MarkdownBlocks::expand(['example'=>['content'=>$mixed],'values'=>['content:heading:h2:1'=>'Nieuwe kop'],'omit_on_create'=>[]]);
     if ($expanded['values']['content'] !== str_replace('## Kop','## Nieuwe kop',$mixed)) { throw new RuntimeException('Changed unrelated Markdown source bytes.'); }
     $decorated = " ## Eerste ##  \r\n\r\n Tweede\r\n ---\r\n";
+    $caption = 'content:md_link:a:p:1';
+    $linkExample = ['content'=>"Zie [het advies](/route \"Gids\") voor uitleg.\r\n"];
+    $unlink = \InSpace\NovaStatamic\MarkdownBlocks::expand(['example'=>$linkExample,'values'=>[$caption=>'Nieuw & oud'],'omit_on_create'=>[$caption.':url']]);
+    if ($unlink['values']['content'] !== "Zie Nieuw &#38; oud voor uitleg.\r\n") { throw new RuntimeException('URL omission changed surrounding Markdown.'); }
     $changes = ['content:heading:h2:1'=>'Eén','content:heading:h2:2'=>'Twee'];
     $expanded = \InSpace\NovaStatamic\MarkdownBlocks::expand(['example'=>['content'=>$decorated],'values'=>$changes,'omit_on_create'=>[]]);
     if ($expanded['values']['content'] !== " ## Eén ##  \r\n\r\n Twee\r\n ---\r\n") { throw new RuntimeException('Changed Markdown heading delimiters or line endings.'); }
@@ -154,10 +158,17 @@ try {
     $markdownAuthority['targets']['check'] = 'content:heading:h1:1';
     $markdownAuthority['template']['definition']['fields'][] = ['id'=>'check','label'=>'Nacontrole']+$field;
     $markdownAuthority['omissions'][] = 'content:heading:h2:3';
+    $markdownAuthority['example']['content'] .= "\nLees [het advies](/advies \"Overzicht\") voor uitleg.\n";
+    $links = array_filter(\InSpace\NovaStatamic\MarkdownBlocks::discover('content',$markdownAuthority['example']['content']),fn ($b)=>isset($b['part']));
+    [$caption,$href] = array_keys($links);
+    foreach (['caption'=>[$caption,'text'],'href'=>[$href,'url']] as $id=>[$target,$type]) {
+        $markdownAuthority['targets'][$id] = $target;
+        $markdownAuthority['template']['definition']['fields'][] = ['id'=>$id,'label'=>$id,'value_type'=>$type,'required'=>false]+$field;
+    }
     file_put_contents($folder.'/'.$template.'-2.json',json_encode($markdownAuthority,JSON_THROW_ON_ERROR));
     $guideDelivery = ['id'=>'00000000-0000-4000-8000-000000000089','url'=>'http://localhost:18752/inspectiegids/'.$slug,
         'configuration'=>['revision'=>2,'fields'=>$markdownAuthority['template']['definition']['fields']]+$publish['configuration'],
-        'content'=>['heading'=>'Inspectie & advies [lokaal]','check'=>'Controle & nazorg']]+$publish;
+        'content'=>['heading'=>'Inspectie & advies [lokaal]','check'=>'Controle & nazorg','caption'=>'advies & uitleg','href'=>'https://example.test/advies']]+$publish;
     $guideBytes = json_encode($guideDelivery,JSON_THROW_ON_ERROR);
     $guideId = \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$guideBytes,$actor->id(),$attempt,'"'.hash('sha256',$guideBytes).'"',true);
     $guideEntry = Entry::find($guideId);
@@ -165,16 +176,18 @@ try {
     if (!str_contains($body,'<h2>Inspectie &amp; advies [lokaal]</h2>') || str_contains($body,'De inspecteur bekijkt')
         || !str_contains($body,'<h2>Voorbereiding</h2>') || !str_contains($body,'Houd het inspectiepunt vrij.')
         || !str_contains($body,'<h1>Controle &amp; nazorg</h1>') || str_contains($guideEntry->get('content'),'--------------') || str_contains($body,'Oude tussenkop')
+        || !str_contains($body,'href="https://example.test/advies" title="Overzicht">advies &amp; uitleg</a> voor uitleg.')
         || Entry::find($guide->id())->get('content') !== $source) { throw new RuntimeException('Markdown publication changed the wrong block.'); }
     echo "Stored Markdown heading mapping and paragraph omission verified on the public page.\n";
     $editorSource = "Een nieuwe inleiding.\n\n".$guideEntry->get('content')."\n\n> Bewaar deze *redactionele* notitie.\n";
     $guideEntry->set('content',$editorSource)->save();
     $version = ['id'=>'00000000-0000-4000-8000-000000000081','version_number'=>2,'content_item_version_id'=>'102',
-        'source_sha256'=>str_repeat('b',64),'content'=>['heading'=>'Advies <nieuw>','check'=>'Nacontrole']]+$guideDelivery;
+        'source_sha256'=>str_repeat('b',64),'content'=>['heading'=>'Advies <nieuw>','check'=>'Nacontrole','href'=>'https://example.test/nieuw']]+$guideDelivery;
     if ($applyVersion($version) !== $guideId || $applyVersion($version) !== $guideId) { throw new RuntimeException('Markdown update changed native identity.'); }
     $guideEntry = Entry::find($guideId);
     $expectedSource = str_replace('## Inspectie &#38; advies &#91;lokaal&#93;','## Advies &#60;nieuw&#62;',$editorSource);
     $expectedSource = str_replace('Controle &#38; nazorg','Nacontrole',$expectedSource);
+    $expectedSource = str_replace('https://example.test/advies','https://example.test/nieuw',$expectedSource);
     $guest = file_get_contents('http://127.0.0.1'.$guideEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
     if ($guideEntry->get('content') !== $expectedSource || !str_contains($guest,'<h2>Advies &lt;nieuw&gt;</h2>')
         || !str_contains($guest,'<em>redactionele</em>')) { throw new RuntimeException('Markdown update changed surrounding source or rendered markup.'); }

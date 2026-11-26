@@ -730,7 +730,8 @@ function setup(form) {
       const handle = owners.get(normalize(node.textContent));
       if (!handle || marked.has(handle)) continue;
       const inlineRun = handle.includes(':run:');
-      if (node.matches(inline) && (!inlineRun || [...node.children].some(child => normalize(child.textContent) === normalize(node.textContent)))) continue;
+      const markdownLink = handle.includes(':md_link:') && node.localName === 'a';
+      if (node.matches(inline) && !markdownLink && (!inlineRun || [...node.children].some(child => normalize(child.textContent) === normalize(node.textContent)))) continue;
       const tag = inlineRun ? node.closest(blocks)?.localName : node.localName;
       if (handle.includes(':') && !handle.includes(':set:') && handle.split(':')[2] !== tag) continue;
       const container = node.closest('[data-nova-field]');
@@ -796,9 +797,12 @@ function setup(form) {
         const candidates = [...targets(region)].filter(([handle,nodes]) =>
           nodes.some(node => marker && !handle.includes(':') ? node === marker : node.contains(event.target)));
         if (candidates.length === 2) {
-          const url = candidates.find(([handle]) => handle.endsWith(':url') && handle.includes(':bard_'));
+          const url = candidates.find(([handle]) => handle.endsWith(':url') && (handle.includes(':bard_') || handle.includes(':md_link:')));
           const label = url && candidates.find(([handle]) => handle === url[0].slice(0,-4));
-          if (label) candidates.splice(candidates.indexOf(field.value === label[0] ? url : label),1);
+          if (label) {
+            const pickLabel = label[0].includes(':md_link:') ? field.value === url[0] : field.value === label[0];
+            candidates.splice(candidates.indexOf(pickLabel ? url : label),1);
+          }
         }
         if (candidates.length !== 1) {
           status.textContent = 'This part of the template has no unique entry field. Choose a destination from the field list.';
