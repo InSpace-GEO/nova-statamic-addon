@@ -843,6 +843,7 @@ function setup(form) {
       if (node.matches(inline) && (!inlineRun || [...node.children].some(child => normalize(child.textContent) === normalize(node.textContent)))) continue;
       let tag = inlineRun ? node.closest(blocks)?.localName : node.localName;
       if ((handle.includes(':bard_item:') || handle.includes(':list_item:')) && tag === 'p' && node.closest('li')) tag = 'li';
+      if (handle.includes(':bard_quote:') && tag === 'p' && node.closest('blockquote')) tag = 'blockquote';
       if (handle.includes(':bard_cell:') && tag === 'p') tag = node.closest('th,td')?.localName;
       if (handle.includes(':') && !/:(set|grid):/.test(handle) && handle.split(':')[2] !== tag) continue;
       const container = node.closest('[data-nova-field]');

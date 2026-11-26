@@ -482,6 +482,32 @@ try {
         throw new RuntimeException('A later delivery lost the nested list target after omission.');
     }
     echo "Published and updated a nested Bard list item after omitting a preceding sibling.\n";
+    $quote = Entry::find('128173cd-78e6-4a45-bf9a-000000000015');
+    $quoteAuthority = ['scope'=>[$quote->locale(),'inspectiegids','verslag',$quote->id()],
+        'example'=>\InSpace\NovaStatamic\DraftWriter::captureExample($quote),'targets'=>['heading'=>'report_body:bard_quote:blockquote:2'],
+        'omissions'=>['report_body:bard_quote:blockquote:1']]+$authority;
+    file_put_contents($folder.'/'.$template.'-16.json',json_encode($quoteAuthority,JSON_THROW_ON_ERROR));
+    $quoteDelivery = ['id'=>'00000000-0000-4000-8000-000000000161','url'=>$guideDelivery['url'].'-citaat',
+        'configuration'=>['revision'=>16]+$publish['configuration'],'content'=>['heading'=>'Het probleem is opgelost.']]+$publish;
+    $quoteId = $applyVersion($quoteDelivery);
+    $entry = Entry::find($quoteId);
+    $guest = file_get_contents('http://127.0.0.1'.$entry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    $dom = new DOMDocument();
+    $dom->loadHTML($guest,LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+    $xpath = new DOMXPath($dom);
+    if ($xpath->query('//blockquote/p')->length !== 1 || $xpath->evaluate('string(//blockquote/p/em)') !== 'Het probleem is opgelost.') {
+        throw new RuntimeException('Bard quotation lost the mapped paragraph or retained an omitted paragraph.');
+    }
+    $nodes = $entry->get('report_body');
+    $nodes[1]['content'][0]['text'] = 'Redactionele toelichting.';
+    $entry->set('report_body',$nodes)->save();
+    $newQuote = ['id'=>'00000000-0000-4000-8000-000000000162','version_number'=>2,'content_item_version_id'=>'102',
+        'source_sha256'=>str_repeat('c',64),'content'=>['heading'=>'De afvoer loopt weer door.']]+$quoteDelivery;
+    $nodes[0]['content'][0]['content'][0]['text'] = 'De afvoer loopt weer door.';
+    if ($applyVersion($newQuote) !== $quoteId || Entry::find($quoteId)->get('report_body') !== $nodes) {
+        throw new RuntimeException('Bard quotation update lost the formatting or surrounding commentary.');
+    }
+    echo "Published and updated a quotation after omitting its first paragraph.\n";
     $table = Entry::find('128173cd-78e6-4a45-bf9a-000000000014');
     $tableAuthority = ['scope'=>[$table->locale(),'inspectiegids','verslag',$table->id()],
         'example'=>\InSpace\NovaStatamic\DraftWriter::captureExample($table),'targets'=>['heading'=>'report_body:bard_cell:td:2'],
@@ -629,6 +655,8 @@ try {
     // The HTTP worker used an independent Stache cache, so the parent may not see this draft.
     $webFile = base_path('content/collections/werkgebieden/'.$slug.'-http.md');
     if (is_file($webFile) && \Statamic\Facades\YAML::file($webFile)->parse()['published'] === false) { unlink($webFile); }
+    $entry = Entry::findByUri('/inspectiegids/'.$slug.'-citaat',$example->locale());
+    if ($entry && $entry->slug() === $slug.'-citaat') { $entry->delete(); }
     $entry = Entry::findByUri('/inspectiegids/'.$slug.'-tabel',$example->locale());
     if ($entry && $entry->slug() === $slug.'-tabel') { $entry->delete(); }
     $entry = Entry::findByUri('/inspectiegids/'.$slug.'-lijst',$example->locale());

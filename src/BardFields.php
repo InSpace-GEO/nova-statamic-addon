@@ -27,6 +27,12 @@ final class BardFields
                         yield from self::blocks($row['content'] ?? [],$path.'.'.$item.'.');
                     }
                 }
+            } elseif (($node['type'] ?? null) === 'blockquote') {
+                foreach ($node['content'] ?? [] as $paragraph=>$child) {
+                    if (($child['type'] ?? null) === 'paragraph') {
+                        yield "$path.$paragraph" => [$child,'blockquote'];
+                    }
+                }
             } elseif (($node['type'] ?? null) === 'table') {
                 foreach ($node['content'] ?? [] as $r=>$row) {
                     if (($row['type'] ?? null) !== 'tableRow') { continue; }
@@ -72,7 +78,7 @@ final class BardFields
             $level = $node['attrs']['level'] ?? 1;
             if ($type === 'heading' && !in_array($level,[1,2,3,4,5,6],true)) { continue; }
             $tag = $type === 'paragraph' ? 'p' : 'h'.$level;
-            if ($container !== null) { $type = $container === 'li' ? 'item' : 'cell'; $tag = $container; }
+            if ($container !== null) { $type = match ($container) { 'li'=>'item','blockquote'=>'quote',default=>'cell' }; $tag = $container; }
             $number = $counts[$tag] = ($counts[$tag] ?? 0) + 1;
             $content = $node['content'] ?? [];
             if (!is_array($content)) { continue; }
@@ -82,7 +88,7 @@ final class BardFields
                 if (($child['type'] ?? null) !== 'text' || !is_string($text) || trim($text) === '') { continue; }
                 $whole = count($content) === 1;
                 $id = $whole ? $key : $key.':run:'.($run+1);
-                $kind = match ($tag) { 'li'=>'List item','th'=>'Table header','td'=>'Table cell',default=>strtoupper($tag) };
+                $kind = match ($tag) { 'blockquote'=>'Quotation paragraph','li'=>'List item','th'=>'Table header','td'=>'Table cell',default=>strtoupper($tag) };
                 $label = $kind.' '.$number.($whole ? '' : ' · Text '.($run+1));
                 $fields[$id] = ['node'=>$index,'run'=>$run,'whole'=>$whole,'text'=>$text,'structuralLabel'=>$label,'label'=>$label.' · '.mb_strimwidth(trim($text),0,60,'…')];
                 $mark = self::linkMark($child);
@@ -105,7 +111,7 @@ final class BardFields
     {
         $groups = [];
         foreach ($plan['values'] + array_fill_keys($plan['omit_on_create'],null) as $key=>$value) {
-            if (!preg_match('/^[^:]+:bard_(heading|paragraph|item|cell):/',$key)) { continue; }
+            if (!preg_match('/^[^:]+:bard_(heading|paragraph|item|cell|quote):/',$key)) { continue; }
             [$parent] = explode(':',$key,2);
             $groups[$parent][$key] = $value;
             unset($plan['values'][$key]);
@@ -147,7 +153,7 @@ final class BardFields
                         $block['content'] = [];
                         continue;
                     }
-                    if ($path && (int)$index === array_key_first($siblings) && count($siblings) > 1
+                    if (str_contains($key,':bard_item:') && $path && (int)$index === array_key_first($siblings) && count($siblings) > 1
                         && (array_values($siblings)[1]['type'] ?? '') !== 'paragraph') {
                         // A list item needs its leading paragraph when it still owns a nested list.
                         $block['content'] = [];
