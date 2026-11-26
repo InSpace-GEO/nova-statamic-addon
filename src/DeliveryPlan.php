@@ -56,6 +56,7 @@ final class DeliveryPlan
             + ($urlFields ? ['url_fields'=>$urlFields] : []) + array_intersect_key($authority,['example'=>true]);
         require_once __DIR__.'/MarkdownBlocks.php';
         require_once __DIR__.'/ReplicatorFields.php';
-        return MarkdownBlocks::expand(ReplicatorFields::expand($plan));
+        require_once __DIR__.'/BardFields.php';
+        return MarkdownBlocks::expand(ReplicatorFields::expand(BardFields::expand($plan)));
     }
 }

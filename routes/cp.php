@@ -46,6 +46,14 @@ Route::post('nova/rules', function (Request $request) {
     try {
         $blocks = $labels = [];
         foreach ($entry->blueprint()->fields()->all() as $field) {
+            if ($field->type() === 'bard' && is_array($nodes = $entry->get($field->handle()))) {
+                foreach (\InSpace\NovaStatamic\BardFields::discover($field->handle(),$nodes) as $key=>$child) {
+                    $blocks[$key] = $child['text'];
+                    $labels[$key] = $field->display().' · '.$child['label'];
+                    $available[$key] = true;
+                    $valueTypes[$key] = 'text';
+                }
+            }
             if ($field->type() === 'replicator') {
                 foreach (\InSpace\NovaStatamic\ReplicatorFields::discover($field,(array)$entry->get($field->handle()),true) as $key=>$child) {
                     $blocks[$key] = $child['sample'];

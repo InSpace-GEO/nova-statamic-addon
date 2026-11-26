@@ -18,6 +18,8 @@ For a single unpublished entry in a flat, undated collection, run the inspector 
 
 For Replicator fields, step 3 lists the text, textarea and link fields in each enabled set. The label includes the set name and occurrence, so two steps with the same blueprint can have different mappings. An optional child field can be omitted independently. Try **Inspectiegids · Stappenplan → Cameraonderzoek in twee stappen** on the local site.
 
+For Bard documents, choose a top-level heading or paragraph. When it contains multiple text runs, each run has its own destination and keeps its inline formatting on publication. Use the field list when a run has no distinct element in the preview. Try **Inspectiegids · Inspectieverslag → Inspectieverslag aan huis** on the local site.
+
 For a Markdown field, step 3 lists its plain, single-line ATX headings (such as `## Lokale dienstverlening`) and paragraphs individually. Click a unique heading or paragraph in the preview, or choose it by name from the field list. You can map it, keep it, or omit it from newly created entries. Code blocks, inline formatting, lists and other unsupported Markdown remain in the captured source. Try **Inspectiegids → Inspectie aan huis** on the local site.
 
 Sync captures the example entry's stored field values in private revision storage. Later edits or deletion of the example leave those values available for deliveries using that revision. The posting user still needs permission for the destination collection and site. Sync again to capture edits. Revisions saved before example capture continue to read the live entry.

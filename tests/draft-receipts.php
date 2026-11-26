@@ -153,7 +153,31 @@ try {
         throw new RuntimeException('Replicator delivery changed the wrong block or lost its published template.');
     }
     echo "Published the second Replicator block with mapped heading and URL, omission and intact sibling.\n";
+    $report = Entry::find('128173cd-78e6-4a45-bf9a-000000000011');
+    $original = $report->get('report_body');
+    $bardAuthority = ['scope'=>[$report->locale(),'inspectiegids','verslag',$report->id()],
+        'example'=>\InSpace\NovaStatamic\DraftWriter::captureExample($report),
+        'targets'=>['heading'=>'report_body:bard_heading:h2:1','advice'=>'report_body:bard_paragraph:p:2:run:2'],
+        'omissions'=>['report_body:bard_paragraph:p:1']]+$authority;
+    $bardAuthority['template']['definition']['fields'][] = ['id'=>'advice']+$field;
+    file_put_contents($folder.'/'.$template.'-4.json',json_encode($bardAuthority,JSON_THROW_ON_ERROR));
+    $bardDelivery = ['id'=>'00000000-0000-4000-8000-000000000091','url'=>$guideDelivery['url'].'-bard',
+        'configuration'=>['revision'=>4,'fields'=>$bardAuthority['template']['definition']['fields']]+$publish['configuration'],
+        'content'=>['heading'=>'Controle & advies','advice'=>'Plan een inspectie']]+$publish;
+    $bytes = json_encode($bardDelivery,JSON_THROW_ON_ERROR);
+    $reportId = \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,$actor->id(),$attempt,'"'.hash('sha256',$bytes).'"',true);
+    $publishedReport = Entry::find($reportId);
+    $expected = [$original[0],$original[2]];
+    $expected[0]['content'][0]['text'] = 'Controle & advies';
+    $expected[1]['content'][1]['text'] = 'Plan een inspectie';
+    $guest = file_get_contents('http://127.0.0.1'.$publishedReport->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    if ($publishedReport->get('report_body') !== $expected || Entry::find($report->id())->get('report_body') !== $original
+        || !str_contains($guest,'<strong>Controle &amp; advies</strong>') || !str_contains($guest,'Advies: <em>Plan een inspectie</em>.')
+        || str_contains($guest,'Deze toelichting vervalt.')) { throw new RuntimeException('Bard publication or inline formatting mismatch.'); }
+    echo "Published a Bard heading and italic text run, retained their marks, and omitted an adjacent paragraph.\n";
 } finally {
+    $reportEntry = Entry::findByUri('/inspectiegids/'.$slug.'-bard',$example->locale());
+    if ($reportEntry && $reportEntry->slug() === $slug.'-bard') { $reportEntry->delete(); }
     $setEntry = Entry::findByUri('/inspectiegids/'.$slug.'-steps',$example->locale());
     if ($setEntry && $setEntry->slug() === $slug.'-steps') { $setEntry->delete(); }
     $guideEntry = Entry::findByUri('/inspectiegids/'.$slug,$example->locale());

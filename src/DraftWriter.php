@@ -75,8 +75,10 @@ final class DraftWriter
             if (in_array($handle,$plan['markdown_fields'] ?? [],true)) {
                 $type = $field?->type() === 'markdown' ? 'text' : null;
             }
-            if (in_array($handle,$plan['replicator_fields'] ?? [],true)) {
-                if ($field?->type() !== 'replicator' || !is_array($plan['values'][$handle] ?? null)) { throw new RuntimeException('The destination Replicator field changed.'); }
+            $structuredType = in_array($handle,$plan['replicator_fields'] ?? [],true) ? 'replicator' : null;
+            if (in_array($handle,$plan['bard_fields'] ?? [],true)) { $structuredType = 'bard'; }
+            if ($structuredType !== null) {
+                if ($field?->type() !== $structuredType || !is_array($plan['values'][$handle] ?? null)) { throw new RuntimeException('The structured destination field changed.'); }
                 continue;
             }
             $writing = array_key_exists($handle,$plan['values']);

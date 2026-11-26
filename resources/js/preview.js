@@ -543,12 +543,17 @@ function setup(form) {
       const text = normalize(value);
       owners.set(text, owners.has(text) ? null : handle);
     }
-    for (const node of region.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,summary')) {
+    const blocks = 'h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,summary';
+    const inline = 'strong,em,b,i,code,a,span,sub,sup,s,u,mark';
+    for (const node of region.querySelectorAll(blocks + ',' + inline)) {
       if (node.closest('nav,footer,[hidden],[aria-hidden="true"]') ||
           node.querySelector('[data-nova-field],p,li,blockquote') || (node.checkVisibility ? !node.checkVisibility({visibilityProperty:true}) : !node.getClientRects().length)) continue;
       const handle = owners.get(normalize(node.textContent));
       if (!handle || marked.has(handle)) continue;
-      if (handle.includes(':') && !handle.includes(':set:') && handle.split(':')[2] !== node.localName) continue;
+      const inlineRun = handle.includes(':run:');
+      if (node.matches(inline) && (!inlineRun || [...node.children].some(child => normalize(child.textContent) === normalize(node.textContent)))) continue;
+      const tag = inlineRun ? node.closest(blocks)?.localName : node.localName;
+      if (handle.includes(':') && !handle.includes(':set:') && handle.split(':')[2] !== tag) continue;
       const container = node.closest('[data-nova-field]');
       if (container && container.dataset.novaField !== handle.split(':')[0]) continue;
       if (!byHandle.has(handle)) byHandle.set(handle, []);

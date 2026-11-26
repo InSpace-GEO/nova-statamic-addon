@@ -1,0 +1,9 @@
+title: Inspectieverslag
+tabs:
+  main:
+    sections:
+      - fields:
+          - handle: title
+            field: { type: text, display: Titel }
+          - handle: report_body
+            field: { type: bard, display: Verslagtekst }
