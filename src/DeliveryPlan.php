@@ -16,7 +16,7 @@ final class DeliveryPlan
         }
         $owner = hash('sha256', json_encode([$origin,$site], JSON_THROW_ON_ERROR));
         $file = sprintf('%s/templates/%s/%s-%d.json', $directory,$owner,$config['id'],$config['revision']);
-        if (!is_file($file)) { throw new RuntimeException('The exact synchronized template revision is missing.'); }
+        if (!is_file($file)) { throw new RuntimeException(sprintf('The exact synchronized template revision is missing. Template %s, revision %d.',$config['id'],$config['revision'])); }
         $authority = json_decode(file_get_contents($file),true,64,JSON_THROW_ON_ERROR);
         $template = $authority['template'];
         if (($config['page_type'] ?? null) !== $template['page_type'] || ($config['name'] ?? null) !== $template['name']
@@ -34,24 +34,28 @@ final class DeliveryPlan
             if (!is_string($id) || !isset($fields[$id]) || isset($seen[$id])) {
                 throw new RuntimeException('Unknown or repeated configuration field.');
             }
+            $target = $authority['targets'][$id];
             foreach (['label','required','value_type','constraints'] as $key) {
                 if (($field[$key] ?? null) !== ($fields[$id][$key] ?? null)) {
-                    throw new RuntimeException('Delivery field shape differs from the frozen template.');
+                    throw new RuntimeException(sprintf('Field "%s" differs from template revision %d (setting "%s").',$target,$config['revision'],$key));
                 }
             }
             $seen[$id] = true;
             if (!array_key_exists($id,$content)) {
-                if ($field['required']) { throw new RuntimeException('A required delivery value is missing.'); }
+                if ($field['required']) { throw new RuntimeException(sprintf('A required delivery value is missing for "%s" in template revision %d.',$target,$config['revision'])); }
                 continue;
             }
             $url = $field['value_type'] === 'url';
             if (!is_string($content[$id]) || ($url ? !NativeField::validUrl($content[$id]) : $field['value_type'] !== 'text')) {
-                throw new RuntimeException('Invalid value for a native destination.');
+                throw new RuntimeException(sprintf('Invalid value for "%s" in template revision %d. Expected %s.',$target,$config['revision'],$fields[$id]['value_type']));
             }
             if ($url) { $urlFields[] = $authority['targets'][$id]; }
             $values[$authority['targets'][$id]] = $content[$id];
         }
-        if (count($seen) !== count($fields)) { throw new RuntimeException('The delivery configuration is incomplete.'); }
+        if (count($seen) !== count($fields)) {
+            $missing = array_key_first(array_diff_key($fields,$seen));
+            throw new RuntimeException(sprintf('The delivery configuration is missing field "%s" from template revision %d.',$authority['targets'][$missing],$config['revision']));
+        }
         $plan = ['scope'=>$authority['scope'],'origin'=>$origin,'values'=>$values,'omit_on_create'=>$authority['omissions']]
             + ($urlFields ? ['url_fields'=>$urlFields] : []) + array_intersect_key($authority,['example'=>true,'fixed_terms'=>true]);
         require_once __DIR__.'/MarkdownBlocks.php';
