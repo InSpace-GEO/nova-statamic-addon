@@ -10,7 +10,17 @@ final class DraftWriter
 {
     public static function captureExample(\Statamic\Contracts\Entries\Entry $entry): array
     {
-        return $entry->data()->except(['updated_at','updated_by'])->all();
+        // Merge stored fields only. Computed values and collection defaults remain owned by the site.
+        $data = $entry->data()->all();
+        $seen = [$entry->id()=>true];
+        while ($origin = $entry->origin()) {
+            if (isset($seen[$origin->id()])) { throw new RuntimeException('The example entry has a circular origin. Review its localizations.'); }
+            $seen[$origin->id()] = true;
+            $data += $origin->data()->all();
+            $entry = $origin;
+        }
+        unset($data['updated_at'],$data['updated_by']);
+        return $data;
     }
 
     public static function siteOwnsUrl(string $handle,string $url): bool
@@ -117,7 +127,7 @@ final class DraftWriter
         if ($slug === '' || Str::slug($slug) !== $slug) { throw new RuntimeException('Unsupported destination slug.'); }
         $candidate = Entry::make()->collection($collection)->blueprint($blueprint)->locale($locale)->slug($slug)->published($publish);
 
-        $data = $example->data()->all();
+        $data = self::captureExample($example);
         $dated = $candidate->hasDate();
         if ($dated) { unset($data['date']); }
         $fields = $example->blueprint()->fields()->all();

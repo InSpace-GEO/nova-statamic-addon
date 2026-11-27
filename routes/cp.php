@@ -24,7 +24,7 @@ Route::post('nova/examples', function (Request $request) {
     $entries = [];
     foreach ($matches as $entry) {
         if (!$user->can('edit',$entry)) { continue; }
-        $entries[] = ['id'=>$entry->id(),'title'=>$entry->get('title') ?: $entry->slug(),
+        $entries[] = ['id'=>$entry->id(),'title'=>$entry->value('title') ?: $entry->slug(),
             'uri'=>$entry->uri(),'url'=>$entry->uri() ? $entry->absoluteUrl() : null,'site'=>$entry->locale()];
         if (count($entries) === 51) { break; }
     }
@@ -63,6 +63,7 @@ Route::post('nova/rules', function (Request $request) {
         ->mapWithKeys(fn ($f) => [$f->handle() => !($f->type() === 'assets' && (int)$f->get('min_files')) && !collect((array)$f->get('validate', []))
             ->flatMap(fn ($rule) => explode('|', (string)$rule))->contains(fn ($rule) => str_starts_with($rule, 'required'))])->all();
     try {
+        $exampleData = \InSpace\NovaStatamic\DraftWriter::captureExample($entry);
         $blocks = $labels = $limits = [];
         foreach ($editable as $field) {
             $limit = NativeField::characterLimit($field);
@@ -70,7 +71,7 @@ Route::post('nova/rules', function (Request $request) {
         }
         $templateLabels = $editable->mapWithKeys(fn ($field)=>[$field->handle()=>$field->display()])->all();
         foreach ($entry->blueprint()->fields()->all() as $field) {
-            if ($field->type() === 'bard' && is_array($nodes = $entry->get($field->handle()))) {
+            if ($field->type() === 'bard' && is_array($nodes = $exampleData[$field->handle()] ?? null)) {
                 foreach (\InSpace\NovaStatamic\BardFields::discover($field->handle(),$nodes) as $key=>$child) {
                     $blocks[$key] = $child['text'];
                     $labels[$key] = $field->display().' · '.$child['label'];
@@ -80,7 +81,7 @@ Route::post('nova/rules', function (Request $request) {
                 }
             }
             if (in_array($field->type(),['grid','replicator'],true)) {
-                foreach (\InSpace\NovaStatamic\ReplicatorFields::discover($field,(array)$entry->get($field->handle()),true) as $key=>$child) {
+                foreach (\InSpace\NovaStatamic\ReplicatorFields::discover($field,(array)($exampleData[$field->handle()] ?? []),true) as $key=>$child) {
                     $blocks[$key] = $child['sample'];
                     $templateLabels[$key] = $labels[$key] = $child['label'];
                     $available[$key] = $child['optional'];
@@ -88,7 +89,7 @@ Route::post('nova/rules', function (Request $request) {
                     if ($child['characterLimit'] !== null) { $limits[$key] = $child['characterLimit']; }
                 }
             }
-            if ($field->type() !== 'markdown' || !is_string($source = $entry->get($field->handle()))) { continue; }
+            if ($field->type() !== 'markdown' || !is_string($source = $exampleData[$field->handle()] ?? null)) { continue; }
             foreach (\InSpace\NovaStatamic\MarkdownBlocks::discover($field->handle(),$source) as $key=>$block) {
                 $blocks[$key] = $block['text'];
                 $kind = isset($block['part']) ? ($block['part'] === 'url' ? 'Link URL' : 'Link text') : strtoupper($block['tag']);
@@ -124,7 +125,7 @@ Route::post('nova/rules', function (Request $request) {
             foreach ($projection['fixed_terms'] ?? [] as $handle=>$ids) {
                 NativeField::fixedTermValue($editable->get($handle),$entry->locale(),auth()->user(),$ids);
             }
-            $projection['example'] = \InSpace\NovaStatamic\DraftWriter::captureExample($entry);
+            $projection['example'] = $exampleData;
             return response()->json(\InSpace\NovaStatamic\Connection::syncLayout($directory,$key,$scope,$projection));
         }
         $changes = match ($request->input('operation')) {
@@ -141,7 +142,7 @@ Route::post('nova/rules', function (Request $request) {
         $termOptions = [];
         $samples = [];
         foreach ($editable->keys() as $handle) {
-            $value = $entry->get($handle);
+            $value = $exampleData[$handle] ?? null;
             if ($editable->get($handle)->type() === 'assets') {
                 $assets = $entry->augmentedValue($handle)->value();
                 if ($assets instanceof \Statamic\Contracts\Query\Builder) { $assets = $assets->get(); }

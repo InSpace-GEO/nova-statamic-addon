@@ -24,6 +24,17 @@ try {
     $regional = ['name'=>'Regional fixture','locale'=>$example->site()->locale(),'url'=>'http://localhost:18752/werkgebieden/'];
     try {
         \Statamic\Facades\Site::setSites($sites+['regional'=>$regional]);
+        $report = Entry::find('128173cd-78e6-4a45-bf9a-000000000011');
+        $translation = $report->makeLocalization('regional')->id((string)\Illuminate\Support\Str::uuid())
+            ->data(['title'=>'Regionaal inspectieverslag','updated_by'=>'fixture']);
+        $inherited = DraftWriter::captureExample($translation);
+        if ($inherited['report_body'] !== $report->get('report_body') || $inherited['title'] !== 'Regionaal inspectieverslag'
+            || isset($inherited['updated_by']) || !isset(\InSpace\NovaStatamic\BardFields::discover('report_body',$inherited['report_body'])['report_body:bard_heading:h2:1'])) {
+            throw new RuntimeException('Missing inherited Bard document or regional title override.');
+        }
+        $translation->set('report_body',[]);
+        if (DraftWriter::captureExample($translation)['report_body'] !== []) { throw new RuntimeException('An intentionally empty translation inherited its origin value.'); }
+        echo "Localized design capture retained inherited Bard destinations, regional overrides and an explicit empty document.\n";
         if (!DraftWriter::siteOwnsUrl('regional',$delivery['url'])
             || !DraftWriter::siteOwnsUrl($example->locale(),'http://localhost:18752/werkgebieden-extra/test')
             || \InSpace\NovaStatamic\TemplateSync::collectionRoute($example) !== null) { throw new RuntimeException('Regional site prefix ownership mismatch.'); }
@@ -34,6 +45,34 @@ try {
             throw new RuntimeException('Ambiguous site URLs must stay unassigned before draft reservation.');
         }
     } finally { \Statamic\Facades\Site::setSites($sites); }
+    $multisite = config('statamic.system.multisite');
+    $handle = str_replace('-','_',$slug);
+    try {
+        config(['statamic.system.multisite'=>true]);
+        \Statamic\Facades\Site::setSites($sites+['regional'=>$regional]);
+        $guides = \Statamic\Facades\Collection::make($handle)->sites([$example->locale(),'regional'])->routes('/inspectiegids/{slug}');
+        $guides->save();
+        $blueprint = \Statamic\Facades\Blueprint::make('collections.'.$handle.'::verslag')->setContents($report->blueprint()->contents());
+        $blueprint->save();
+        $regionalPlan = \InSpace\NovaStatamic\BardFields::expand(['scope'=>['regional',$handle,'verslag',$translation->id()],
+            'example'=>$inherited,'values'=>['report_body:bard_heading:h2:1'=>'Regionale bevindingen'],'omit_on_create'=>[]]);
+        $regionalUrl = $regional['url'].'inspectiegids/'.$slug;
+        $regionalId = DraftWriter::create($dir,['url'=>$regionalUrl]+$delivery,$regionalPlan,$actor->id());
+        $regionalDraft = Entry::find($regionalId);
+        if ($regionalDraft->locale() !== 'regional' || $regionalDraft->absoluteUrl() !== $regionalUrl || $regionalDraft->published()
+            || $regionalDraft->get('title') !== 'Regionaal inspectieverslag'
+            || $regionalDraft->get('report_body')[0]['content'][0]['text'] !== 'Regionale bevindingen'
+            || $report->get('report_body') !== $inherited['report_body']) {
+            throw new RuntimeException('Regional publication lost the captured design, locale or origin.');
+        }
+        echo "Wrote a regional native draft with an inherited formatted heading and its localized title.\n";
+    } finally {
+        if (isset($regionalDraft) && $regionalDraft->slug() === $slug && $regionalDraft->locale() === 'regional') { $regionalDraft->delete(); }
+        if (isset($blueprint)) { $blueprint->delete(); }
+        if (isset($guides)) { $guides->delete(); }
+        \Statamic\Facades\Site::setSites($sites);
+        config(['statamic.system.multisite'=>$multisite]);
+    }
     $id = DraftWriter::create($dir,$delivery,$plan,$actor->id());
     $gallery = Entry::find('db1edce9-e03b-4aeb-bc05-0836d1187269');
     $assetPath = $gallery->get('hoofdfoto');
