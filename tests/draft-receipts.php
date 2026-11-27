@@ -104,6 +104,14 @@ try {
     }
     echo "Receipt retries replayed both events around one verified native draft.\n";
     $publish = ['id'=>'00000000-0000-4000-8000-000000000088','url'=>$delivery['url'].'-public','publication_status'=>'publish']+$delivery;
+    $publish['url_family'] = ['url_group_id'=>'902','primary_url_id'=>$publish['url_id'],'primary_language'=>str_replace('_','-',$publish['language']),
+        'primary_url'=>parse_url($publish['url'],PHP_URL_PATH)];
+    foreach (['primary_language'=>'fr','primary_url'=>'/another-original','primary_url_id'=>'900','url_group_id'=>'0'] as $property=>$wrong) {
+        $mismatch = $publish;
+        $mismatch['url_family'][$property] = $wrong;
+        try { \InSpace\NovaStatamic\DraftWriter::primaryFamily($mismatch); throw new LogicException('Accepted an inconsistent family identity.'); }
+        catch (RuntimeException $e) { if (!preg_match('/family|primary URL/i',$e->getMessage())) { throw $e; } }
+    }
     $publicBytes = json_encode($publish,JSON_THROW_ON_ERROR);
     $publicRun = fn (&$receipt = null) => \InSpace\NovaStatamic\Connection::deliverDraft($dir,$key,$origin,$site,$publicBytes,$actor->id(),$attempt,'"'.hash('sha256',$publicBytes).'"',true,$receipt);
     $settings = ['operation'=>'save','base_url'=>$origin,'site_id'=>$site,'posting_user_id'=>$actor->id()];
@@ -117,6 +125,14 @@ try {
         || $publicRun($replayed) !== $publicId || $replayed !== $confirmed) {
         throw new RuntimeException('The worker result did not retain the acknowledged native publication on replay.');
     }
+    $conflict = ['url_id'=>'421','id'=>'00000000-0000-4000-8000-000000000168','url'=>$publish['url'].'-other']+$publish;
+    $conflict['url_family']['primary_url_id'] = $conflict['url_id'];
+    $conflict['url_family']['primary_url'] = $conflict['url'];
+    try {
+        \InSpace\NovaStatamic\DraftWriter::create($dir.'/drafts',$conflict,['origin'=>$origin]+$plan,$actor->id(),true);
+        throw new LogicException('Two originals were accepted for one URL family.');
+    } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'different original')) { throw $e; } }
+    unset($publish['url_family']);
     $publicEntry = Entry::find($publicId);
     $body = file_get_contents('http://127.0.0.1'.$publicEntry->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
     $events = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);

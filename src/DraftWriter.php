@@ -41,6 +41,51 @@ final class DraftWriter
         } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
     }
 
+    public static function primaryFamily(array $delivery): ?string
+    {
+        $family = $delivery['url_family'] ?? null;
+        if ($family === null) { return null; }
+        if (!is_array($family) || count($family) !== 4 || !DeliveryPage::decimalId($family['url_group_id'] ?? null)
+            || !DeliveryPage::decimalId($family['primary_url_id'] ?? null) || !is_string($family['primary_language'] ?? null)
+            || !preg_match('/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/iD',$family['primary_language'])
+            || !is_string($family['primary_url'] ?? null) || !is_string($delivery['url'] ?? null)) {
+            throw new RuntimeException('The delivery has an invalid URL family.');
+        }
+        $language = strtolower(str_replace('_','-',(string)($delivery['language'] ?? '')));
+        if ($family['primary_url_id'] !== $delivery['url_id'] || strtolower($family['primary_language']) !== $language) {
+            throw new RuntimeException('This family member requires a linked Statamic localization.');
+        }
+        $primary = $family['primary_url'];
+        $path = parse_url($delivery['url'],PHP_URL_PATH);
+        $absolute = preg_match('~^https?://~i',$primary);
+        if ($primary === '' || str_starts_with($primary,'//') || strpbrk($primary,'?#') !== false
+            || rtrim($absolute ? $primary : '/'.ltrim($primary,'/'),'/') !== rtrim($absolute ? $delivery['url'] : (string)$path,'/')) {
+            throw new RuntimeException('The primary URL differs from the delivery destination.');
+        }
+        return $family['url_group_id'];
+    }
+
+    private static function retainPrimary(string $directory,string $group,array $owner,string $url,string $locale,?string $id): string
+    {
+        $path = $directory.'/family-'.hash('sha256',json_encode([$owner[0],$owner[1],$group],JSON_THROW_ON_ERROR));
+        $lock = fopen($path.'.lock','c');
+        if (!$lock || !flock($lock,LOCK_EX)) { throw new RuntimeException('Could not lock the URL family.'); }
+        try {
+            $primary = ['owner'=>$owner,'url'=>rtrim($url,'/'),'locale'=>$locale];
+            if (is_file($path)) {
+                $saved = json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR);
+                $savedId = $saved['entry_id'] ?? '';
+                if (!Str::isUuid($savedId) || ($id !== null && $savedId !== $id) || $saved !== $primary+['entry_id'=>$savedId]) {
+                    throw new RuntimeException('The URL family already identifies a different original entry.');
+                }
+                return $savedId;
+            }
+            $id ??= (string)Str::uuid();
+            self::store($path,$primary+['entry_id'=>$id]);
+            return $id;
+        } finally { fclose($lock); }
+    }
+
     private static function validateEntry($entry,string $slug,bool $publish): void
     {
         $data = ['slug'=>$slug,'published'=>$publish] + ($entry->hasDate() ? ['date'=>$entry->date()] : []) + $entry->data()->all();
@@ -94,9 +139,10 @@ final class DraftWriter
         $intent = PublicationPolicy::resolve($delivery, 'draft');
         $publish = $intent === 'publish' && $allowPublish;
         if (!is_int($delivery['version_number'] ?? null) || $delivery['version_number'] < 1
-            || isset($delivery['url_family']) || (!$publish && $intent !== 'draft')) {
+            || (!$publish && $intent !== 'draft')) {
             throw new RuntimeException('This delivery requires another publication policy or has no source identity.');
         }
+        $group = self::primaryFamily($delivery);
         [$locale,$collection,$blueprint,$exampleId] = $plan['scope'];
         if (isset($plan['example'])) {
             $destination = \Statamic\Facades\Collection::findByHandle($collection);
@@ -184,7 +230,8 @@ final class DraftWriter
                 $candidate->date($existing ? $existing->date()->copy() : $date);
             }
             if (rtrim($candidate->absoluteUrl(),'/') !== rtrim($url,'/')) { throw new RuntimeException('The destination does not match this site and collection route.'); }
-            if ($record !== null) {
+            $newTarget = $record === null;
+            if (!$newTarget) {
                 if (isset($record['owner']) && $record['owner'] !== $owner) { throw new RuntimeException('This URL belongs to another source.'); }
             } else {
                 if (Entry::findByUri($candidate->uri(),$locale)) { throw new DestinationOccupied('The destination URL is already in use.'); }
@@ -197,8 +244,19 @@ final class DraftWriter
                 foreach ($plan['bard_fields'] ?? [] as $parent) {
                     $record['bard_digests'][$parent] = hash('sha256',json_encode($plan['values'][$parent],JSON_THROW_ON_ERROR));
                 }
-                self::store($path,$record);
             }
+            if ($group !== null) {
+                if ((isset($record['url_group_id']) && $record['url_group_id'] !== $group) || ($record['owner'] ?? null) !== $owner
+                    || (!$newTarget && $record['identity'] !== $identity && ($delivery['version_number'] <= $record['version'] || empty($record['committed'])))
+                    || ($existing && ($existing->hasOrigin() || $existing->absoluteUrl() !== $candidate->absoluteUrl()))) {
+                    throw new RuntimeException('The retained entry cannot be the original of this URL family.');
+                }
+                $record['id'] = self::retainPrimary($directory,$group,$owner,$url,$locale,$newTarget ? null : $record['id']);
+                if (!isset($record['url_group_id'])) {
+                    $record['url_group_id'] = $group;
+                    self::store($path,$record);
+                }
+            } elseif ($newTarget) { self::store($path,$record); }
             if ($record['identity'] === $identity && isset($record['version']) && $record['version'] !== $delivery['version_number']) {
                 throw new RuntimeException('The retained delivery version changed.');
             }
