@@ -133,13 +133,13 @@ final class MarkdownBlocks
     {
         $groups = [];
         foreach ($plan['values'] + array_fill_keys($plan['omit_on_create'],null) as $key=>$value) {
-            if (!str_contains($key,':')) { continue; }
+            if (!str_contains($key,':') || (explode(':',$key,3)[1] ?? null) === 'group') { continue; }
             [$handle] = explode(':',$key,2);
             $groups[$handle][$key] = $value;
             unset($plan['values'][$key]);
         }
         if (!$groups) { return $plan; }
-        $plan['omit_on_create'] = array_values(array_filter($plan['omit_on_create'],fn ($key)=>!str_contains($key,':')));
+        $plan['omit_on_create'] = array_values(array_filter($plan['omit_on_create'],fn ($key)=>!str_contains($key,':') || (explode(':',$key,3)[1] ?? null) === 'group'));
         foreach ($groups as $handle=>$changes) {
             $source = $plan['example'][$handle] ?? null;
             if (!is_string($source)) { throw new RuntimeException('The synchronized Markdown source is unavailable.'); }

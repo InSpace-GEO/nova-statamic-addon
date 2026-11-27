@@ -15,3 +15,21 @@ tabs:
             field: { type: text, display: SEO-titel }
           - handle: search_snippet
             field: { type: textarea, display: Metabeschrijving }
+          - handle: report
+            field:
+              type: group
+              display: Werkverslag
+              fields:
+                - handle: heading
+                  field: { type: text, display: Sectiekop }
+                - handle: note
+                  field: { type: textarea, display: Redactienotitie }
+                - handle: page_link
+                  field: { type: link, display: Adviespagina }
+                - handle: seo
+                  field:
+                    type: group
+                    display: SEO
+                    fields:
+                      - handle: description
+                        field: { type: textarea, display: Beschrijving }

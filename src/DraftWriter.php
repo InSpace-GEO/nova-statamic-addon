@@ -251,7 +251,6 @@ final class DraftWriter
     public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false, ?bool &$updated = null, bool $allowLiveUpdates = false, ?array &$expectedValues = null): string
     {
         $updated = false;
-        $expectedValues = $plan['values'];
         foreach (['client_id','domain_id','url_id','content_item_id','content_item_version_id'] as $identity) {
             if (!DeliveryPage::decimalId($delivery[$identity] ?? null)) { throw new RuntimeException('Missing native delivery source identity.'); }
         }
@@ -300,6 +299,8 @@ final class DraftWriter
         $dated = $candidate->hasDate();
         if ($dated) { unset($data['date']); }
         $fields = $example->blueprint()->fields()->all();
+        $plan = GroupFields::expand($plan,$fields,$data);
+        $expectedValues = $plan['values'];
         foreach (array_keys($plan['values'] + array_fill_keys($plan['omit_on_create'],true)) as $handle) {
             $field = $fields->get($handle);
             if (($dated && $handle === 'date') || in_array($handle,['slug','id','blueprint','template','layout','origin','author','published'],true)) {
@@ -310,6 +311,7 @@ final class DraftWriter
                 $type = $field?->type() === 'markdown' ? 'text' : null;
             }
             $structuredType = in_array($handle,$plan['replicator_fields'] ?? [],true) ? ($plan['repeated_types'][$handle] ?? 'replicator') : null;
+            if (isset($plan['group_updates'][$handle])) { $structuredType = 'group'; }
             if (in_array($handle,$plan['bard_fields'] ?? [],true)) { $structuredType = 'bard'; }
             if ($structuredType !== null) {
                 if ($field?->type() !== $structuredType || !is_array($plan['values'][$handle] ?? null)) { throw new RuntimeException('The structured destination field changed.'); }
@@ -452,6 +454,9 @@ final class DraftWriter
                 $plan['values'] = MarkdownBlocks::updatedValues($plan,$existing->data()->all(),$record,$markdown);
                 $plan['values'] = BardFields::updatedValues($plan,$existing->data()->all(),$record);
                 $plan['values'] = ReplicatorFields::updatedValues($plan,$existing->data()->all(),$observed);
+                if (!empty($plan['group_updates'])) {
+                    $plan['values'] = GroupFields::updatedValues($plan,self::captureExample($existing),$observed);
+                }
                 $changes = array_filter($plan['values'],fn ($value,$handle) => $existing->get($handle) !== $value,ARRAY_FILTER_USE_BOTH);
                 if ($changes || $existing->published() !== $publish) {
                     $before = hash('sha256',json_encode([$existing->published(),$observed],JSON_THROW_ON_ERROR));
@@ -506,7 +511,8 @@ final class DraftWriter
                 if ($updated) {
                     $plan['values'] = MarkdownBlocks::updatedValues($plan,$existing->data()->all(),$record);
                     $plan['values'] = BardFields::updatedValues($plan,$existing->data()->all(),$record);
-                    $expectedValues = ReplicatorFields::updatedValues($plan,$existing->data()->all());
+                    $plan['values'] = ReplicatorFields::updatedValues($plan,$existing->data()->all(),$observed);
+                    $expectedValues = empty($plan['group_updates']) ? $plan['values'] : GroupFields::updatedValues($plan,self::captureExample($existing),$observed);
                 }
                 return $existing->id();
             }

@@ -2,4 +2,8 @@
   <header><time datetime="{{ date format='Y-m-d' }}">{{ date format="d-m-Y" }}</time>
     <h1>{{ title | entities }}</h1><p>{{ intro | entities }}</p></header>
   {{ body }}
+  {{ if report:heading }}<section><h2>{{ report:heading | entities }}</h2>
+    {{ if report:note }}<p>{{ report:note | entities }}</p>{{ /if }}
+    {{ if report:page_link }}<a href="{{ report:page_link | entities }}">Lees het meetadvies</a>{{ /if }}
+  </section>{{ /if }}
 </article></main>

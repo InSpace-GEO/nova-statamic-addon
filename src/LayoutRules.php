@@ -254,8 +254,17 @@ final class LayoutRules
             // An installation may give its SEO fields custom handles and localized display names.
             $seoSources = [];
             foreach ($available as $handle => $optional) {
-                if (($valueTypes[$handle] ?? 'text') !== 'text' || $handle === 'title' || str_contains($handle, ':')) { continue; }
-                foreach ([$handle, $labels[$handle] ?? ''] as $name) {
+                if (($valueTypes[$handle] ?? 'text') !== 'text' || $handle === 'title') { continue; }
+                $parts = explode(':',$handle);
+                if (count($parts) > 1 && ($parts[1] ?? null) !== 'group') { continue; }
+                $display = explode(' · ',$labels[$handle] ?? '');
+                $names = [end($parts), end($display)];
+                if (($parts[1] ?? null) === 'group') {
+                    $path = array_merge([$parts[0]],array_slice($parts,2));
+                    $names[] = implode('',array_slice($path,-2));
+                    $names[] = implode('',array_slice($display,-2));
+                }
+                foreach ($names as $name) {
                     $source = match (strtolower(preg_replace('/[ _-]+/', '', trim($name)))) {
                         'seotitle', 'metatitle', 'seotitel', 'metatitel' => 'title',
                         'seodescription', 'metadescription', 'seobeschrijving', 'metabeschrijving' => 'meta_description',

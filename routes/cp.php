@@ -110,8 +110,11 @@ Route::post('nova/rules', function (Request $request) {
                     $valueTypes[$key] = isset($child['mark']) ? 'url' : 'text';
                 }
             }
-            if (in_array($field->type(),['grid','replicator'],true)) {
-                foreach (\InSpace\NovaStatamic\ReplicatorFields::discover($field,(array)($exampleData[$field->handle()] ?? []),true) as $key=>$child) {
+            if (in_array($field->type(),['grid','replicator','group'],true)) {
+                $childData = $exampleData[$field->handle()] ?? [];
+                $children = $field->type() === 'group' ? \InSpace\NovaStatamic\GroupFields::discover($field,$childData,true)
+                    : \InSpace\NovaStatamic\ReplicatorFields::discover($field,(array)$childData,true);
+                foreach ($children as $key=>$child) {
                     $blocks[$key] = $child['sample'];
                     $templateLabels[$key] = $labels[$key] = $child['label'];
                     $available[$key] = $child['optional'];

@@ -65,7 +65,7 @@
 @endphp
 <section class="nova-editor">
   <header class="nova-head"><h2>{{ $collection->title() }} · {{ $blueprint->title() }}</h2></header>
-  @if ($editable->isNotEmpty() || $fields->contains(fn ($field) => in_array($field->type(),['markdown','replicator','grid','bard'],true)))
+  @if ($editable->isNotEmpty() || $fields->contains(fn ($field) => in_array($field->type(),['markdown','replicator','grid','group','bard'],true)))
     <form method="post" data-nova-preview class="nova-workspace" data-rule-url="{{ cp_route('nova.rules') }}">
       @csrf
       <div class="nova-controls">

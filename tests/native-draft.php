@@ -205,6 +205,15 @@ try {
     } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'collection route')) { throw $e; } }
     $articlePlan = ['scope'=>[$article->locale(),'nieuws','nieuwsbericht',$article->id()],
         'example'=>DraftWriter::captureExample($article),'values'=>['title'=>'Gedateerd testbericht','browser_copy'=>'Inspectie & onderhoud','search_snippet'=>'Zo begint het onderzoek.'],'omit_on_create'=>[]];
+    $articlePlan['example']['report'] = ['heading'=>'Eerste controle','note'=>'Interne aanwijzing','page_link'=>'/technieken/camera-inspectie',
+        'seo'=>['description'=>'Conceptbeschrijving']];
+    $articlePlan['values']['report:group:heading'] = 'Inspectiepunten';
+    $articlePlan['values']['report:group:seo:description'] = 'Gegroepeerde zoekbeschrijving.';
+    $articlePlan['values']['report:group:page_link'] = 'https://example.test/meetadvies';
+    $articlePlan['url_fields'][] = 'report:group:page_link';
+    $articlePlan['omit_on_create'][] = 'report:group:note';
+    $articlePlan['values']['body:heading:h2:1'] = 'Een nieuw meetpunt';
+    $articlePlan = \InSpace\NovaStatamic\MarkdownBlocks::expand($articlePlan);
     $newsUrl = 'http://localhost:18752/nieuws/'.now()->year.'/'.$slug;
     $newsDelivery = ['url'=>$newsUrl]+$delivery;
     $news = Entry::find(DraftWriter::create($dir,$newsDelivery,$articlePlan,$actor->id()));
@@ -215,6 +224,13 @@ try {
     if ($news->status() !== 'draft' || !$news->date()->isToday() || $news->absoluteUrl() !== $newsUrl) {
         throw new RuntimeException('News draft inherited the example date or resolved to a different URL.');
     }
+    $report = $news->get('report');
+    if ($report['heading'] !== 'Inspectiepunten' || isset($report['note']) || $report['seo']['description'] !== 'Gegroepeerde zoekbeschrijving.') {
+        throw new RuntimeException('Nested Group creation or omission failed.');
+    }
+    $report['note'] = 'Door de redactie toegevoegd.';
+    $news->set('report',$report)->save();
+    $articlePlan['values']['report:group:heading'] = 'Onderzoek ter plaatse';
     try {
         \Illuminate\Support\Carbon::setTestNow(now()->addYear());
         $publishNews = ['publication_status'=>'publish','url'=>$newsUrl]+$next;
@@ -224,8 +240,12 @@ try {
         }
     } finally { \Illuminate\Support\Carbon::setTestNow(); }
     $page = file_get_contents('http://127.0.0.1'.$news->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
+    if (!str_contains($page,'Een nieuw meetpunt') || !str_contains($page,'<h2>Onderzoek ter plaatse</h2>') || !str_contains($page,'Door de redactie toegevoegd.')
+        || !str_contains($page,'href="https://example.test/meetadvies"')) {
+        throw new RuntimeException('The grouped heading update lost its editorial sibling.');
+    }
     if (!$page || !str_contains($page,'Gedateerd testbericht')) { throw new RuntimeException('Dated article was not visible at the delivery URL.'); }
-    if (!str_contains($page,'<title>Inspectie &amp; onderhoud</title>') || !str_contains($page,'<meta name="description" content="Zo begint het onderzoek.">')) {
+    if (!str_contains($page,'<title>Inspectie &amp; onderhoud</title>') || !str_contains($page,'<meta name="description" content="Gegroepeerde zoekbeschrijving.">')) {
         throw new RuntimeException('Custom blueprint SEO values did not reach the published page head.');
     }
     echo "Dated draft creation, publication in a later year and guest URL passed.\n";
