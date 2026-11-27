@@ -83,6 +83,8 @@ For a selected draft delivery, `--deliver-draft` uses the same delivery UUID and
 
 Run `docker compose exec -T --user application web php /extension/tests/draft-receipts.php` to test both interrupted receipt stages on the local Statamic installation with the HTTP fixture.
 
+A regional delivery such as `nl-BE` can use a site configured with the base locale `nl` when it is the only Dutch site and owns the destination URL. Later updates retain the regional identity of the original delivery.
+
 Use the ready notification URL from **NOVA connection** when registering the site in posting-service. Save the matching signing secret and a posting user with native editing permissions. The webhook starts discovery after acknowledging the signed notification. To resume after a process interruption or retry a temporary service failure without another webhook, run the plugin’s `bin/inspect-deliveries.php --listen-ready` under a process supervisor from the CMS root. The listener checks local state while idle. For a pending notification, it starts a worker when the earliest delivery or discovery retry is due. An authenticated notification wakes discovery using the saved service origin, token and cursor. **202 Accepted** confirms receipt of the notification. Delivery receipts report the subsequent native write.
 
 

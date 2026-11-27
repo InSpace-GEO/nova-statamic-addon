@@ -32,6 +32,26 @@ final class DraftWriter
         return !\Statamic\Facades\Site::all()->contains(fn ($site)=>$site->handle() !== $handle && rtrim($site->absoluteUrl(),'/') === $base);
     }
 
+    private static function acceptsLanguage(string $language,\Statamic\Sites\Site $site): bool
+    {
+        $native = strtolower(str_replace('_','-',$site->locale()));
+        if (in_array($language,[$native,strtolower($site->shortLocale())],true)) { return true; }
+        if (!preg_match('/^([a-z]{2,3})-(?:[a-z]{2}|[0-9]{3})$/D',$language,$parts) || $native !== $parts[1]) { return false; }
+        foreach (\Statamic\Facades\Site::all() as $other) {
+            if ($other->handle() !== $site->handle() && strtolower($other->shortLocale()) === $native) { return false; }
+        }
+        return true;
+    }
+
+    private static function sameLanguage(array $record,string $language,\Statamic\Sites\Site $site): bool
+    {
+        $native = strtolower(str_replace('_','-',$site->locale()));
+        $aliases = [$native,strtolower($site->shortLocale())];
+        // Older journals could only have used the configured locale or its short code.
+        $previous = $record['language'] ?? $native;
+        return $previous === $language || (in_array($previous,$aliases,true) && in_array($language,$aliases,true));
+    }
+
     private static function store(string $path, array $record): void
     {
         $tmp = tempnam(dirname($path),'draft-');
@@ -63,6 +83,9 @@ final class DraftWriter
         if (($original && !$sameUrl) || (!$original && $sameUrl && preg_match('~^https?://~i',$primary))) {
             throw new RuntimeException('The primary URL differs from the family identity.');
         }
+        if (!$original && $family['primary_url_id'] === $delivery['url_id']) {
+            throw new RuntimeException('The primary language differs from the family identity.');
+        }
         if (!$original) { return null; }
         return $family['url_group_id'];
     }
@@ -84,7 +107,7 @@ final class DraftWriter
         $primary = $family['primary_url'];
         $matches = [];
         foreach (\Statamic\Facades\Site::all() as $site) {
-            if (!in_array(strtolower($family['primary_language']),[strtolower(str_replace('_','-',$site->locale())),strtolower($site->shortLocale())],true)) { continue; }
+            if (!self::acceptsLanguage(strtolower($family['primary_language']),$site)) { continue; }
             $base = parse_url($site->absoluteUrl());
             $url = preg_match('~^https?://~i',$primary) ? $primary
                 : $base['scheme'].'://'.$base['host'].(isset($base['port']) ? ':'.$base['port'] : '').'/'.ltrim($primary,'/');
@@ -122,7 +145,8 @@ final class DraftWriter
         if (!$entry || $entry->hasOrigin() || $record['id'] !== $entry->id() || $record['owner'] !== $anchor['owner']
             || (isset($record['url_group_id']) && $record['url_group_id'] !== $family['url_group_id']) || $entry->locale() !== $anchor['locale']
             || rtrim($entry->absoluteUrl(),'/') !== $anchor['url'] || $entry->locale() === $candidate->locale()
-            || !in_array(strtolower($family['primary_language']),[strtolower(str_replace('_','-',$entry->site()->locale())),strtolower($entry->site()->shortLocale())],true)
+            || !self::acceptsLanguage(strtolower($family['primary_language']),$entry->site())
+            || !self::sameLanguage($record,strtolower($family['primary_language']),$entry->site())
             || $entry->collectionHandle() !== $candidate->collectionHandle() || $entry->blueprint()->handle() !== $candidate->blueprint()->handle()
             || !$actor->can('edit',$entry)) { throw new RuntimeException('The native original or its localization permissions changed.'); }
         if (!isset($record['url_group_id']) || !is_file($path)) {
@@ -230,10 +254,11 @@ final class DraftWriter
             throw new RuntimeException('The example or the authorized posting user is unavailable.');
         }
         $language = strtolower(str_replace('_','-',(string)($delivery['language'] ?? '')));
-        $siteLanguage = strtolower(str_replace('_','-', $example->site()->locale()));
-        if (!in_array($language, [$siteLanguage, strtolower($example->site()->shortLocale())], true)
-            || $example->collection()->structure()) {
-            throw new RuntimeException('The entry requires a different site or structure writer.');
+        if (!self::acceptsLanguage($language,$example->site())) {
+            throw new RuntimeException('The delivery language does not match the configured Statamic site.');
+        }
+        if ($example->collection()->structure()) {
+            throw new RuntimeException('The entry requires a structure writer.');
         }
         $url = $delivery['url'] ?? null;
         if (!is_string($url) || !filter_var($url,FILTER_VALIDATE_URL)) { throw new RuntimeException('A native destination URL is required.'); }
@@ -292,6 +317,9 @@ final class DraftWriter
             $identity = [$delivery['site_id'],$delivery['url_id'],$delivery['id'],$delivery['content_item_version_id'],$delivery['source_sha256']];
             $owner = [$plan['origin'] ?? null,$delivery['site_id'],$delivery['client_id'],$delivery['domain_id'],$delivery['url_id'],$delivery['content_item_id']];
             $record = is_file($path) ? json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR) : null;
+            if ($record && !self::sameLanguage($record,$language,$example->site())) {
+                throw new RuntimeException('The retained entry belongs to another delivery language.');
+            }
             $existing = $record ? Entry::find($record['id']) : null;
             $family = $delivery['url_family'] ?? null;
             if ($family !== null && $group === null) {
@@ -319,7 +347,7 @@ final class DraftWriter
                 if (isset($record['owner']) && $record['owner'] !== $owner) { throw new RuntimeException('This URL belongs to another source.'); }
             } else {
                 if (Entry::findByUri($candidate->uri(),$locale)) { throw new DestinationOccupied('The destination URL is already in use.'); }
-                $record = ['id'=>(string)Str::uuid(),'identity'=>$identity,'owner'=>$owner,'version'=>$delivery['version_number']];
+                $record = ['id'=>(string)Str::uuid(),'identity'=>$identity,'owner'=>$owner,'version'=>$delivery['version_number'],'language'=>$language];
                 if (isset($original)) { $record['original_id'] = $original->id(); }
                 if ($dated) { $record['entry_date'] = $date; }
                 if (!empty($plan['bard_targets'])) { $record['bard_targets'] = $plan['bard_targets']; }

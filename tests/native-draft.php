@@ -49,6 +49,7 @@ try {
     $handle = str_replace('-','_',$slug);
     try {
         config(['statamic.system.multisite'=>true]);
+        $regional['locale'] = 'nl';
         \Statamic\Facades\Site::setSites($sites+['regional'=>$regional]);
         $guides = \Statamic\Facades\Collection::make($handle)->sites([$example->locale(),'regional'])->routes('/inspectiegids/{slug}');
         $guides->save();
@@ -62,7 +63,15 @@ try {
         $primaryUrl = 'http://localhost:18752/inspectiegids/'.$slug;
         $family = ['url_group_id'=>'502','primary_url_id'=>$delivery['url_id'],'primary_url'=>$primaryUrl,
             'primary_language'=>str_replace('_','-',$delivery['language'])];
-        $member = ['url_family'=>$family,'url_id'=>'503','url'=>$regionalUrl]+$delivery;
+        $member = ['language'=>'nl-BE','url_family'=>$family,'url_id'=>'503','url'=>$regionalUrl]+$delivery;
+        $contradictory = ['url_id'=>$family['primary_url_id'],'url_family'=>['primary_url'=>'/inspectiegids/'.$slug]+$family]+$member;
+        try { DraftWriter::primaryFamily($contradictory); throw new LogicException('Accepted a different language for the primary service URL ID.'); }
+        catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'family identity')) { throw $e; } }
+        $another = ['locale'=>'nl_NL','url'=>'http://localhost:18752/nl-nl/']+$regional;
+        \Statamic\Facades\Site::setSites($sites+['regional'=>$regional,'netherlands'=>$another]);
+        try { DraftWriter::create($dir,$member,$regionalPlan,$actor->id()); throw new LogicException('Ambiguous regional fallback was accepted.'); }
+        catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'delivery language')) { throw $e; } }
+        \Statamic\Facades\Site::setSites($sites+['regional'=>$regional]);
         try { DraftWriter::create($dir,$member,$regionalPlan,$actor->id()); throw new LogicException('Created an independent regional entry before the original.'); }
         catch (\InSpace\NovaStatamic\WaitingForOriginal $waiting) { if ($waiting->family !== $family) { throw $waiting; } }
         $primaryPlan = $regionalPlan;
@@ -91,6 +100,8 @@ try {
         $later = ['id'=>'00000000-0000-4000-8000-000000000099','version_number'=>2,'content_item_version_id'=>'999']+$member;
         $updatedPlan = ['values'=>['title'=>'Bijgewerkt origineel advies'],'scope'=>$regionalPlan['scope'],
             'example'=>$inherited,'omit_on_create'=>[]];
+        try { DraftWriter::create($dir,['language'=>'nl-NL']+$later,$updatedPlan,$actor->id()); throw new LogicException('A different region claimed the localized entry.'); }
+        catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'delivery language')) { throw $e; } }
         if (DraftWriter::create($dir,$later,$updatedPlan,$actor->id()) !== $regionalId
             || Entry::find($regionalId)->origin()?->id() !== $primaryId || Entry::find($primaryId)->get('title') !== 'Regionaal inspectieverslag') {
             throw new RuntimeException('Updating the localization lost its original or edited the original title.');
