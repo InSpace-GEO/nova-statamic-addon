@@ -217,6 +217,9 @@ try {
     $articlePlan['url_fields'][] = 'report:group:page_link';
     $articlePlan['omit_on_create'][] = 'report:group:note';
     $articlePlan['values']['body:heading:h2:1'] = 'Een nieuw meetpunt';
+    $articlePlan['example']['body'] .= "\n\n**Vervolgadvies**";
+    $articlePlan['values']['body:paragraph:p:2'] = 'De eerste controle';
+    $articleSourcePlan = $articlePlan;
     $articlePlan = \InSpace\NovaStatamic\MarkdownBlocks::expand($articlePlan);
     $newsUrl = 'http://localhost:18752/nieuws/'.now()->year.'/'.$slug;
     $newsDelivery = ['url'=>$newsUrl]+$delivery;
@@ -234,7 +237,9 @@ try {
     }
     $report['note'] = 'Door de redactie toegevoegd.';
     $news->set('report',$report)->save();
-    $articlePlan['values']['report:group:heading'] = 'Onderzoek ter plaatse';
+    $articleSourcePlan['values']['report:group:heading'] = 'Onderzoek ter plaatse';
+    $articleSourcePlan['values']['body:paragraph:p:2'] = 'Controle na onderhoud';
+    $articlePlan = \InSpace\NovaStatamic\MarkdownBlocks::expand($articleSourcePlan);
     try {
         \Illuminate\Support\Carbon::setTestNow(now()->addYear());
         $publishNews = ['publication_status'=>'publish','url'=>$newsUrl]+$next;
@@ -248,7 +253,9 @@ try {
         || !str_contains($page,'href="https://example.test/meetadvies"')) {
         throw new RuntimeException('The grouped heading update lost its editorial sibling.');
     }
-    if (!$page || !str_contains($page,'Gedateerd testbericht')) { throw new RuntimeException('Dated article was not visible at the delivery URL.'); }
+    if (!$page || !str_contains($page,'Gedateerd testbericht') || !str_contains($page,'<strong>Controle na onderhoud</strong>')) {
+        throw new RuntimeException('Dated article or updated bold section label did not render at the delivery URL.');
+    }
     if (!str_contains($page,'<title>Inspectie &amp; onderhoud</title>') || !str_contains($page,'<meta name="description" content="Gegroepeerde zoekbeschrijving.">')) {
         throw new RuntimeException('Custom blueprint SEO values did not reach the published page head.');
     }

@@ -8,6 +8,7 @@ use League\CommonMark\Extension\CommonMark\Node\Block\ListBlock;
 use League\CommonMark\Extension\CommonMark\Node\Block\ListItem;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
+use League\CommonMark\Extension\CommonMark\Node\Inline\Strong;
 use League\CommonMark\Node\Block\Paragraph;
 use League\CommonMark\Node\Inline\Text;
 use League\CommonMark\Parser\MarkdownParser;
@@ -48,6 +49,15 @@ final class MarkdownBlocks
             $child = $node->firstChild();
             $line = $node->getStartLine()-1;
             if ($node->getEndLine() === $line+1 && !str_contains($lines[$line],'{{')) {
+                // Some article templates render standalone section labels as bold paragraphs.
+                if ($node instanceof Paragraph && $child instanceof Strong && $child === $node->lastChild()
+                    && $child->firstChild() instanceof Text && $child->firstChild() === $child->lastChild()
+                    && preg_match('/^( {0,3})(\*\*|__)(.+)\2([ \t]*)$/uD',$lines[$line],$parts)
+                    && html_entity_decode($parts[3],ENT_QUOTES|ENT_HTML5,'UTF-8') === $child->firstChild()->getLiteral()) {
+                    $fields[$handle.':paragraph:p:'.$counts['p']] = ['tag'=>'p','text'=>$child->firstChild()->getLiteral(),
+                        'line'=>$line,'end'=>$line,'prefix'=>$parts[1].$parts[2],'suffix'=>$parts[2].$parts[4],'strong'=>true];
+                    continue;
+                }
                 $link = self::inlineLink($node,$lines[$line]);
                 if ($link) {
                     $kind = $link['image'] ? 'md_image:img' : 'md_link:a';
@@ -167,6 +177,7 @@ final class MarkdownBlocks
                     continue;
                 }
                 if ($block['end'] !== $block['line'] && $value === '') { throw new RuntimeException('An underlined Markdown heading needs a nonempty replacement.'); }
+                if (!empty($block['strong']) && $value === '') { throw new RuntimeException('A bold Markdown label needs a nonempty replacement.'); }
                 $literal = self::literal($value);
                 $lines[$index] = $block['prefix'].$literal.$block['suffix'];
                 $plan['markdown_updates'][$handle][$key] = ['design'=>$design,'tag'=>$block['tag'],'literal'=>$literal];

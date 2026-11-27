@@ -177,6 +177,14 @@ try {
     $source = $guide->get('content');
     $blocks = \InSpace\NovaStatamic\MarkdownBlocks::discover('content',$source);
     $mixed = "## Kop\r\n\r\n~~~\r\n## Code\r\n~~~\r\n\r\n> Geciteerd\r\n\r\nEen *nadruk* blijft staan.";
+    $bold = "  __Bovenaan__  \r\n\r\n**Onderin**\r\n\r\n**Vet** en verder\r\n\r\n**{{ titel }}**";
+    $boldFields = \InSpace\NovaStatamic\MarkdownBlocks::discover('body',$bold);
+    if (array_keys($boldFields) !== ['body:paragraph:p:1','body:paragraph:p:2']) { throw new RuntimeException('Mixed or template text was offered as one bold label.'); }
+    $boldPlan = \InSpace\NovaStatamic\MarkdownBlocks::expand(['example'=>['body'=>$bold],
+        'values'=>['body:paragraph:p:1'=>'A & B'],'omit_on_create'=>['body:paragraph:p:2']]);
+    if ($boldPlan['values']['body'] !== str_replace(['Bovenaan','**Onderin**'],['A &#38; B',''],$bold)) {
+        throw new RuntimeException('Mapping or omitting a bold label changed surrounding Markdown.');
+    }
     if (array_keys(\InSpace\NovaStatamic\MarkdownBlocks::discover('content',$mixed)) !== ['content:heading:h2:1']) {
         throw new RuntimeException('Offered a Markdown block that cannot be rewritten losslessly.');
     }
