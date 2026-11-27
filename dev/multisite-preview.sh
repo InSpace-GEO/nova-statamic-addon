@@ -30,6 +30,26 @@ SITES
     mv .env.pending .env
 fi
 
+# The Dutch blog keeps a native publication date while using a year-independent URL.
+if [ ! -f content/collections/blogs.yaml ]; then
+    mkdir -p content/collections/blogs/nl resources/blueprints/collections/blogs
+    cp /extension/dev/demo/resources/blueprints/collections/nieuws/nieuwsbericht.yaml resources/blueprints/collections/blogs/
+    cp /extension/dev/demo/resources/views/demo-nieuws.antlers.html resources/views/
+    cp /extension/dev/demo/resources/views/demo-layout.antlers.html resources/views/demo-blog-layout.antlers.html
+    sed 's/9e01f2af-96d8-42f5-b7d5-d84021bd54d9/f24b0747-422f-4129-ac92-76373af804a9/' /extension/dev/demo/content/collections/nieuws/2026-11-09.afvoer-onderhouden.md >content/collections/blogs/nl/2026-11-09.afvoer-onderhouden.md
+    chown -R application:application content/collections/blogs resources/blueprints/collections/blogs
+    cat >content/collections/blogs.yaml <<'BLOG'
+title: Blogs
+sites: [nl]
+date: true
+route: '/blogs/{slug}'
+template: demo-nieuws
+layout: demo-blog-layout
+BLOG
+    chown application:application content/collections/blogs.yaml
+    su -s /bin/sh application -c "cd /preview && php please stache:refresh"
+fi
+
 # Add the propagated tree to existing bilingual preview volumes as well.
 if [ ! -f content/collections/inspectieroutes.yaml ]; then
     mkdir -p content/collections/inspectieroutes/nl content/collections/inspectieroutes/en resources/blueprints/collections/inspectieroutes

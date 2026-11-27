@@ -15,6 +15,8 @@ docker compose --profile multisite up -d multisite
 
 Open [NOVA in the bilingual preview](http://localhost:18754/cp/nova), choose **English**, then **Inspectiegids · Inspectieverslag**. The example opens at [Home inspection report](http://localhost:18754/en/inspectiegids/inspection-report).
 
+Choose **Nederlands → Blogs · Nieuwsbericht** to map the [Dutch blog example](http://localhost:18754/blogs/afvoer-onderhouden). The entry has a publication date, an introduction, a Markdown article and separate SEO fields. Its collection uses the URL format `/blogs/{slug}`.
+
 ## NOVA connection and delivery logs
 
 Each posting-service origin and website UUID has its own saved layouts. Switching back restores that connection’s revisions. Rotating a token keeps the same layouts. On upgrade, existing layouts belong to the currently configured connection. Layouts created before a site first connects follow that first connection.
