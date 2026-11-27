@@ -68,6 +68,8 @@ For flat collections with a fixed URL prefix followed by `{slug}`, choose **Sync
 
 Run `docker compose exec -T web php /extension/tests/layout-rules.php` to verify revision, field, content type and locale isolation.
 
+In **Content rules → SEO metadata**, choose an unused custom field and select **SEO title** or **Meta description**, then choose **Add SEO mapping**. Save the layout to retain the selection and any field guidance.
+
 ## Local development site
 
 Docker Compose binds the site to loopback port 18752. The source tree is mounted read-only inside the web container. CMS files and content persist in Docker volumes. The admin is at http://localhost:18752/cp/nova.
