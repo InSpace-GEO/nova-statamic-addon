@@ -88,7 +88,7 @@
             <details data-field-overview>
               <summary>Field overview</summary>
               <label>Search fields<input type="search" data-field-search autocomplete="off"></label>
-              <label>Show fields<select data-field-filter><option value="">All fields</option><option value="mapped">Mapped</option><option value="omit">Omitted</option><option value="unmapped">Keep existing content</option></select></label>
+              <label>Show fields<select data-field-filter><option value="">All fields</option><option value="mapped">Mapped</option><option value="omit">Omitted</option><option value="unmapped">Keep existing content</option><option value="missing">Missing fields</option></select></label>
               <div data-field-results></div>
               <p data-field-empty role="status" hidden>No fields match this search.</p>
             </details>
@@ -138,5 +138,5 @@
 </div>
 @endsection
 @section('scripts')
-<script defer src="{{ cp_route('nova.preview-script') }}?v=6"></script>
+<script defer src="{{ cp_route('nova.preview-script') }}?v=7"></script>
 @endsection
