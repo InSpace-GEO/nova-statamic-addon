@@ -54,11 +54,10 @@ Route::post('nova/examples', function (Request $request) {
     $entries = [];
     foreach ($matches->lazy(100) as $entry) {
         if (!$user->can('edit',$entry)) { continue; }
-        $entries[] = ['id'=>$entry->id(),'title'=>$entry->value('title') ?: $entry->slug(),
-            'uri'=>$entry->uri(),'url'=>\InSpace\NovaStatamic\ExamplePreview::url($entry),'site'=>$entry->locale()];
+        $entries[] = \InSpace\NovaStatamic\ExamplePreview::option($entry);
         if (count($entries) === 51) { break; }
     }
-    return response()->json(['entries'=>array_slice($entries,0,50),'more'=>count($entries)>50]);
+    return response()->json(['entries'=>\InSpace\NovaStatamic\ExamplePreview::labels(array_slice($entries,0,50),Site::hasMultiple(),true),'more'=>count($entries)>50]);
 })->name('nova.examples');
 
 Route::post('nova/connection', function (Request $request) {
