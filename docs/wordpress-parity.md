@@ -25,6 +25,12 @@ Reference revision [75e9e1e](https://github.com/InSpace-GEO/nova-wordpress-plugi
 | A newer delivery arrives during an ambiguous prior write | Confirm prior retirement and reconcile native ownership under the target lock before applying the successor. |
 | Connection switches service or site | Isolate layouts, approvals, queues and history. Frozen deliveries keep their owning connection. Copying mappings requires an explicit choice and preserves conflicting destination defaults. |
 
+## Local verification of out-of-order translations
+
+Two signed ready notifications exercised the installed addon with a disposable posting-service and two Statamic sites. The Dutch delivery arrived before its English original. Its intake receipt was the only event before the second notification. The original then produced its intake and publication receipts, followed by the Dutch publication receipt. Replaying the first notification preserved the two entries and four receipts.
+
+The draft and opt-in publication runs each checked the native origin relationship and both entries’ mapped Bard text. The publication run also fetched both final URLs anonymously and verified the correct language-specific text on each page. The fixture used separate content-type defaults to select its two layouts and deterministic adaptation output. Automatic layout selection for two languages sharing one content-type default is outside this check.
+
 ## Source pointers
 
 - [Worker and receipt recovery](https://github.com/InSpace-GEO/nova-wordpress-plugin/blob/75e9e1e41a0bd997f4f4d3c0412fdba570dd2d1b/modules/posting-service/includes/class-nova-bridge-suite-posting-worker.php)
