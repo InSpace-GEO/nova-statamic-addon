@@ -9,7 +9,16 @@ final class TemplateSync
     {
         $collection = $entry->collection();
         $format = $collection->route($entry->locale());
-        if ($collection->structure() || !is_string($format)) { return null; }
+        if (!is_string($format)) { return null; }
+        $tree = $collection->structure();
+        if ($tree) {
+            // Only offer a collection-wide route when its top-level prefix is independent of entry data.
+            if (($collection->propagate() && $collection->sites()->count() > 1)
+                || !preg_match('~^/?{{\s*if\s+parent_uri\s*}}{{\s*parent_uri\s*}}{{\s*else\s*}}{{\s*mount\s*}}((?:/[A-Za-z0-9_-]+)*){{\s*/if\s*}}/{{\s*slug\s*}}$~D',$format,$parts)) {
+                return null;
+            }
+            $format = '{mount}'.$parts[1].'/{slug}';
+        }
         $base = rtrim($entry->site()->absoluteUrl(),'/');
         if (str_starts_with(ltrim($format,'/'),'{mount}/')) {
             $mount = $collection->mount()?->in($entry->locale());
@@ -26,7 +35,10 @@ final class TemplateSync
             if (!$entry->hasDate() || !$entry->date()) { return null; }
             $datePath = strtr($datePath,['{year}'=>$entry->date()->format('Y'),'{month}'=>$entry->date()->format('m'),'{day}'=>$entry->date()->format('d')]);
         }
-        if ($entry->absoluteUrl() !== $base.'/'.$match[1].$datePath.$entry->slug() || !DraftWriter::siteOwnsUrl($entry->locale(),$entry->absoluteUrl())) { return null; }
+        $entryUrl = $entry->absoluteUrl();
+        $collectionUrl = $base.'/'.$match[1];
+        if (!$entryUrl || !DraftWriter::siteOwnsUrl($entry->locale(),$entryUrl)
+            || ($tree ? !str_starts_with($entryUrl,$collectionUrl) : $entryUrl !== $collectionUrl.$datePath.$entry->slug())) { return null; }
         $path = parse_url($base,PHP_URL_PATH) ?? '';
         if (!preg_match('~^(?:/[A-Za-z0-9_-]+)*$~D',$path)) { return null; }
         $prefix = $path.'/'.$match[1];

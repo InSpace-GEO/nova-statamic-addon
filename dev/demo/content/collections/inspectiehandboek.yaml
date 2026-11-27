@@ -1,0 +1,7 @@
+title: Inspectiehandboek
+mount: 904bb950-08f2-4a12-a88b-22ee09ec29cb
+route: '{{ if parent_uri }}{{ parent_uri }}{{ else }}{{ mount }}{{ /if }}/{{ slug }}'
+structure:
+  root: false
+template: nova-service
+layout: nova-service-layout

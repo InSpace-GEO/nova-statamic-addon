@@ -2,6 +2,7 @@
 namespace InSpace\NovaStatamic;
 
 use RuntimeException;
+use Statamic\Contracts\Routing\UrlBuilder;
 use Statamic\Facades\Blink;
 use Statamic\Facades\Entry;
 
@@ -11,7 +12,11 @@ final class TreePlacement
     {
         $structure = $entry->structure();
         $collection = $entry->collection();
-        if (trim($entry->route() ?? '', '/') !== '{parent_uri}/{slug}' || $collection->mount()
+        $route = $entry->route() ?? '';
+        $mountEntry = $collection->mount();
+        $mount = $mountEntry?->in($entry->locale());
+        $mounted = $mount && str_contains($route,'mount') && str_contains($route,'parent_uri') && str_contains($route,'slug');
+        if (($mountEntry ? !$mounted : trim($route,'/') !== '{parent_uri}/{slug}')
             || ($collection->propagate() && $collection->sites()->count() > 1)) {
             throw new RuntimeException('This structured collection needs a different route or propagation policy.');
         }
@@ -25,10 +30,22 @@ final class TreePlacement
             throw new RuntimeException('The selected Pages tree needs a root entry.');
         }
         $parent = null;
-        if ($parentUri !== '/') {
+        $topLevel = $parentUri === '/';
+        if ($mounted) {
+            $mountUrl = $mount->absoluteUrl();
+            if (!$mountUrl || !$mount->uri() || !str_starts_with($url,rtrim($mountUrl,'/').'/') || !$actor->can('view',$mount)) {
+                throw new RuntimeException('The destination is outside the accessible collection mount.');
+            }
+            $buildUri = fn ($parentUri, $depth) => '/'.trim(app(UrlBuilder::class)->content($entry)->merge([
+                'parent_uri'=>$parentUri, 'depth'=>$depth, 'is_root'=>false,
+            ])->build($route),'/');
+            $topLevel = $buildUri('',1) === $uri;
+        }
+        if (!$topLevel) {
             $parentEntry = Entry::findByUri($parentUri,$entry->locale());
             $parent = $parentEntry?->page();
             if (!$parent || $parentEntry->collectionHandle() !== $collection->handle() || $parentEntry->locale() !== $entry->locale()
+                || ($mounted && $buildUri($parentEntry->uri(),$parent->depth()+1) !== $uri)
                 || rtrim($parentEntry->absoluteUrl(),'/').'/'.$entry->slug() !== $url || !$actor->can('view',$parentEntry)) {
                 throw new RuntimeException('The destination parent is missing or inaccessible in this Pages tree.');
             }

@@ -9,13 +9,14 @@ $app->make(\Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 set_exception_handler(static function (Throwable $e) { fwrite(STDERR,(string)$e.PHP_EOL); exit(1); });
 $home = Entry::findByUri('/');
 if (!$home || rtrim($home->absoluteUrl(),'/') !== 'http://localhost:18752') { throw new RuntimeException('Local Statamic Pages preview required.'); }
-$example = Entry::find('99baf60f-f442-472c-b5fd-a7db3f4d6264');
+$mounted = in_array('--mounted',$argv,true);
+$example = Entry::find($mounted ? 'dbfd4cb0-ace1-4510-aba9-421ff59bbccd' : '99baf60f-f442-472c-b5fd-a7db3f4d6264');
 if (!$example?->blueprint()) { throw new RuntimeException('Install the Informatiecentrum fixture.'); }
 $actor = User::findByEmail('editor@example.test');
 $slug = 'nova-tree-'.bin2hex(random_bytes(5));
-$base = rtrim($home->absoluteUrl(),'/').'/'.$slug;
+$base = rtrim($home->absoluteUrl(),'/') . ($mounted ? '/inspectiehandboek/' : '/').$slug;
 $dir = sys_get_temp_dir().'/'.$slug;
-$plan = ['scope'=>[$home->locale(),$home->collectionHandle(),$example->blueprint()->handle(),$example->id()],'example'=>DraftWriter::captureExample($example),
+$plan = ['scope'=>[$home->locale(),$example->collectionHandle(),$example->blueprint()->handle(),$example->id()],'example'=>DraftWriter::captureExample($example),
     'values'=>['title'=>'Informatiecentrum'],'omit_on_create'=>[]];
 $source = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0000-4000-8000-000000000002','client_id'=>'11',
     'domain_id'=>'12','url_id'=>'13','content_item_id'=>'14','content_item_version_id'=>'15','version_number'=>1,'source_sha256'=>str_repeat('e',64),
@@ -23,6 +24,14 @@ $source = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-000
 $child = ['id'=>'00000000-0000-4000-8000-000000000003','url_id'=>'16','content_item_id'=>'17','url'=>$base.'/'.$slug.'-advies']+$source;
 $childPlan = ['values'=>['title'=>'Inspectieadvies']]+$plan;
 try {
+    if ($mounted) {
+        $route = \InSpace\NovaStatamic\TemplateSync::collectionRoute($example);
+        if (($route['path_prefix'] ?? null) !== '/inspectiehandboek/') { throw new RuntimeException('Missing mounted template route.'); }
+        try {
+            DraftWriter::create($dir,['url'=>rtrim($home->absoluteUrl(),'/').'/'.$slug]+$source,$plan,$actor->id(),true);
+            throw new LogicException('Page escaped its mount.');
+        } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'collection mount')) { throw $e; } }
+    }
     try { DraftWriter::create($dir,$child,$childPlan,$actor->id(),true); throw new LogicException('Missing parent accepted.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'parent')) { throw $e; } }
     $parent = Entry::find(DraftWriter::create($dir,$source,$plan,$actor->id(),true));
@@ -38,6 +47,9 @@ try {
     $page = Entry::find(DraftWriter::create($dir,$child,$childPlan,$actor->id(),true));
     if ($page->id() !== $interrupted->id() || $page->parent()?->id() !== $parent->id() || $page->absoluteUrl() !== $child['url'] || !$page->published()
         || DraftWriter::create($dir,$child,$childPlan,$actor->id(),true) !== $page->id()) { throw new RuntimeException('Incorrect nested page or duplicate.'); }
+    if ($mounted && \InSpace\NovaStatamic\TemplateSync::collectionRoute($page) !== $route) {
+        throw new RuntimeException('A nested example changed the collection routing prefix.');
+    }
     try {
         DraftWriter::create($dir,['url'=>$base.'/'.$slug,'url_id'=>'98']+$child,$childPlan,$actor->id(),true);
         throw new LogicException('Two different page URLs claimed the same entry filename.');

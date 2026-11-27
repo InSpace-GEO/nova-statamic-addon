@@ -1,0 +1,16 @@
+title: Hoofdstuk
+tabs:
+  main:
+    display: Content
+    sections:
+      - fields:
+          - handle: title
+            field: { type: text, display: Title, validate: required }
+          - handle: service_copy
+            field: { type: textarea, display: Service description }
+          - handle: editor_note
+            field: { type: text, display: Editor note }
+          - handle: seo_title
+            field: { type: text, display: SEO title }
+          - handle: meta_description
+            field: { type: textarea, display: Meta description }
