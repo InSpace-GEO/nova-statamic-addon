@@ -231,6 +231,31 @@ try {
     if ($news->status() !== 'draft' || !$news->date()->isToday() || $news->absoluteUrl() !== $newsUrl) {
         throw new RuntimeException('News draft inherited the example date or resolved to a different URL.');
     }
+    $verifyArticleHead = static function (string $html) use ($articlePlan): void {
+        $document = new DOMDocument();
+        $document->loadHTML($html,LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($document);
+        $titles = $xpath->query('/html/head/title');
+        $descriptions = $xpath->query('/html/head/meta[@name="description"]');
+        if ($titles->length !== 1 || $titles->item(0)->textContent !== $articlePlan['values']['browser_copy']
+            || $descriptions->length !== 1 || $descriptions->item(0)->getAttribute('content') !== $articlePlan['values']['report:group:seo:description']
+            || $xpath->evaluate('string(//main//h1)') !== $articlePlan['values']['title']) {
+            throw new RuntimeException('Expected the mapped article heading, one SEO title and one grouped description.');
+        }
+    };
+    $http = \Illuminate\Support\Facades\Http::withHeaders(['Host'=>'localhost:18752'])->withoutRedirecting();
+    $localArticle = 'http://127.0.0.1'.$news->uri();
+    if ($http->get($localArticle)->status() !== 404) { throw new RuntimeException('Draft should be hidden from anonymous requests.'); }
+    $previewRequest = \Illuminate\Http\Request::create(\InSpace\NovaStatamic\ExamplePreview::url($news));
+    auth()->setUser($actor);
+    $previewRedirect = app(\Illuminate\Contracts\Http\Kernel::class)->handle($previewRequest);
+    $location = $previewRedirect->headers->get('Location') ?? '';
+    if ($previewRedirect->getStatusCode() !== 302 || !str_starts_with($location,$newsUrl.'?')) {
+        throw new RuntimeException('Expected the authorized draft picker to redirect to the article with a preview token.');
+    }
+    $preview = $http->get($localArticle.'?'.parse_url($location,PHP_URL_QUERY));
+    if (!$preview->successful()) { throw new RuntimeException('Could not render the private article preview.'); }
+    $verifyArticleHead($preview->body());
     $report = $news->get('report');
     if ($report['heading'] !== 'Inspectiepunten' || isset($report['note']) || $report['seo']['description'] !== 'Gegroepeerde zoekbeschrijving.') {
         throw new RuntimeException('Nested Group creation or omission failed.');
@@ -256,9 +281,7 @@ try {
     if (!$page || !str_contains($page,'Gedateerd testbericht') || !str_contains($page,'<strong>Controle na onderhoud</strong>')) {
         throw new RuntimeException('Dated article or updated bold section label did not render at the delivery URL.');
     }
-    if (!str_contains($page,'<title>Inspectie &amp; onderhoud</title>') || !str_contains($page,'<meta name="description" content="Gegroepeerde zoekbeschrijving.">')) {
-        throw new RuntimeException('Custom blueprint SEO values did not reach the published page head.');
-    }
+    $verifyArticleHead($page);
     echo "Dated draft creation, publication in a later year and guest URL passed.\n";
     $fixedPlan = ['fixed_terms'=>['onderwerpen'=>['onderwerpen::onderhoud']]]+$plan;
     $fixedUrl = $delivery['url'].'-fixed';
