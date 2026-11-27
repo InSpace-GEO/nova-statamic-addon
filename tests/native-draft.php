@@ -221,6 +221,39 @@ try {
     $articlePlan['values']['body:paragraph:p:2'] = 'De eerste controle';
     $articleSourcePlan = $articlePlan;
     $articlePlan = \InSpace\NovaStatamic\MarkdownBlocks::expand($articlePlan);
+    $originalTimezone = date_default_timezone_get();
+    $appTimezone = config('app.timezone');
+    try {
+        config(['app.timezone'=>'Europe/Amsterdam']);
+        date_default_timezone_set('Europe/Amsterdam');
+        \Illuminate\Support\Carbon::setTestNow(\Illuminate\Support\Carbon::parse('2027-12-31 23:15:00','UTC'));
+        $boundaryUrl = 'http://localhost:18752/nieuws/2028/'.$slug.'-midnight';
+        $boundaryDelivery = ['url'=>$boundaryUrl]+$delivery;
+        $boundary = Entry::find(DraftWriter::create($dir,$boundaryDelivery,$articlePlan,$actor->id()));
+        if ($boundary->date()->format('Y-m-d') !== '2028-01-01' || $boundary->absoluteUrl() !== $boundaryUrl) {
+            throw new RuntimeException('The new date-only entry did not land on the application calendar date.');
+        }
+        $boundaryPlan = $articlePlan;
+        $boundaryPlan['values']['title'] = 'Bijgewerkt na middernacht';
+        $boundaryNext = ['url'=>$boundaryUrl]+$next;
+        \Illuminate\Support\Carbon::setTestNow(\Illuminate\Support\Carbon::parse('2028-01-02 12:00:00','UTC'));
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            if (DraftWriter::create($dir,$boundaryNext,$boundaryPlan,$actor->id()) !== $boundary->id()) {
+                throw new RuntimeException('The new-year update or replay changed the draft identity.');
+            }
+        }
+        $updatedBoundary = Entry::find($boundary->id());
+        if ($updatedBoundary->get('title') !== $boundaryPlan['values']['title'] || $updatedBoundary->date()->format('Y-m-d') !== '2028-01-01'
+            || $updatedBoundary->absoluteUrl() !== $boundaryUrl || $updatedBoundary->status() !== 'draft') {
+            throw new RuntimeException('The new-year update changed the stored article date, URL or draft status.');
+        }
+        echo "Amsterdam date-only creation, update and replay retained the January 1 route.\n";
+    } finally {
+        if (isset($boundary) && $boundary->slug() === $slug.'-midnight') { $boundary->delete(); }
+        \Illuminate\Support\Carbon::setTestNow();
+        config(['app.timezone'=>$appTimezone]);
+        date_default_timezone_set($originalTimezone);
+    }
     $newsUrl = 'http://localhost:18752/nieuws/'.now()->year.'/'.$slug;
     $newsDelivery = ['url'=>$newsUrl]+$delivery;
     $news = Entry::find(DraftWriter::create($dir,$newsDelivery,$articlePlan,$actor->id()));
