@@ -29,7 +29,7 @@ Reference revision [75e9e1e](https://github.com/InSpace-GEO/nova-wordpress-plugi
 
 Two signed ready notifications exercised the installed addon with a disposable posting-service and two Statamic sites. The Dutch delivery arrived before its English original. Its intake receipt was the only event before the second notification. The original then produced its intake and publication receipts, followed by the Dutch publication receipt. Replaying the first notification preserved the two entries and four receipts.
 
-The draft and opt-in publication runs each checked the native origin relationship and both entries’ mapped Bard text. The publication run also fetched both final URLs anonymously and verified the correct language-specific text on each page. The fixture used separate content-type defaults to select its two layouts and deterministic adaptation output. Automatic layout selection for two languages sharing one content-type default is outside this check.
+The draft and opt-in publication runs each checked the native origin relationship and both entries’ mapped Bard text. The publication run also fetched both final URLs anonymously and verified the correct language-specific text on each page. A further live run used the same service content type for both pages. The English layout was the default. The Dutch example supplied its native collection prefix and the addon synced that URL route. Posting-service selected the English default for the original and the Dutch template for the regional URL. Both snapshots carried the expected template IDs, and both final URLs returned their distinct mapped content. These checks used deterministic adaptation output.
 
 ## Source pointers
 

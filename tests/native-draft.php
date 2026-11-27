@@ -175,6 +175,9 @@ try {
     $nextPlan = ['values'=>['body_heading'=>'Vervolginspectie']]+$plan;
     $article = Entry::find('a2d22097-6fa3-499d-8aeb-36c2db4544d2');
     if (!$article || $article->uri() !== '/nieuws/2025/inspectiedag') { throw new RuntimeException('Install the dated news fixture.'); }
+    if (\InSpace\NovaStatamic\TemplateSync::collectionRoute($article) !== ['path_prefix'=>'/nieuws/','installation_path'=>'/']) {
+        throw new RuntimeException('The dated news route did not retain its year-independent collection prefix.');
+    }
     $articlePlan = ['scope'=>[$article->locale(),'nieuws','nieuwsbericht',$article->id()],
         'example'=>DraftWriter::captureExample($article),'values'=>['title'=>'Gedateerd testbericht'],'omit_on_create'=>[]];
     $newsUrl = 'http://localhost:18752/nieuws/'.now()->year.'/'.$slug;

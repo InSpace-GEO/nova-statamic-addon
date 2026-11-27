@@ -10,9 +10,14 @@ final class TemplateSync
         $collection = $entry->collection();
         $format = $collection->route($entry->locale());
         if ($collection->structure() || $collection->mount() || !is_string($format)
-            || !preg_match('~^/?((?:[A-Za-z0-9_-]+/)+)\{slug\}$~D',$format,$match)) { return null; }
+            || !preg_match('~^/?((?:[A-Za-z0-9_-]+/)+)((?:\{(?:year|month|day)\}/)*)\{slug\}$~D',$format,$match)) { return null; }
         $base = rtrim($entry->site()->absoluteUrl(),'/');
-        if ($entry->absoluteUrl() !== $base.'/'.$match[1].$entry->slug() || !DraftWriter::siteOwnsUrl($entry->locale(),$entry->absoluteUrl())) { return null; }
+        $datePath = $match[2];
+        if ($datePath !== '') {
+            if (!$entry->hasDate() || !$entry->date()) { return null; }
+            $datePath = strtr($datePath,['{year}'=>$entry->date()->format('Y'),'{month}'=>$entry->date()->format('m'),'{day}'=>$entry->date()->format('d')]);
+        }
+        if ($entry->absoluteUrl() !== $base.'/'.$match[1].$datePath.$entry->slug() || !DraftWriter::siteOwnsUrl($entry->locale(),$entry->absoluteUrl())) { return null; }
         $path = parse_url($base,PHP_URL_PATH) ?? '';
         if (!preg_match('~^(?:/[A-Za-z0-9_-]+)*$~D',$path)) { return null; }
         $prefix = $path.'/'.$match[1];
