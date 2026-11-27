@@ -27,7 +27,7 @@ For Replicator fields, step 3 lists the text, textarea and link fields in each e
 
 Later deliveries follow the block's native ID when an editor reorders or inserts steps. Other blocks and fields keep their current values. If a mapped block has been deleted, disabled, given another set type or assigned a duplicate ID, the delivery stops for review.
 
-For deliveries with URL-family metadata, the addon can create the original entry and retain its native ID. The original must match the family’s primary URL, URL ID and language. Linked translation deliveries still require a localization writer.
+For deliveries with URL-family metadata, the addon can create the original entry and retain its native ID. The original must match the family’s primary URL, URL ID and language. A translation can then link to that original in another site of the same collection and blueprint. If the translation arrives first, the worker retains it until the matching original is delivered. The delivery log shows the wait.
 
 When a localized example inherits fields from its origin, the editor and synchronized design include those stored values. Regional overrides take precedence, including fields explicitly left empty. Sync again to capture later changes to the origin.
 

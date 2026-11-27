@@ -52,22 +52,50 @@ try {
         \Statamic\Facades\Site::setSites($sites+['regional'=>$regional]);
         $guides = \Statamic\Facades\Collection::make($handle)->sites([$example->locale(),'regional'])->routes('/inspectiegids/{slug}');
         $guides->save();
-        $blueprint = \Statamic\Facades\Blueprint::make('collections.'.$handle.'::verslag')->setContents($report->blueprint()->contents());
+        $contents = $report->blueprint()->contents();
+        $contents['tabs']['main']['sections'][0]['fields'][] = ['handle'=>'regional_note','field'=>['type'=>'text']];
+        $blueprint = \Statamic\Facades\Blueprint::make('collections.'.$handle.'::verslag')->setContents($contents);
         $blueprint->save();
         $regionalPlan = \InSpace\NovaStatamic\BardFields::expand(['scope'=>['regional',$handle,'verslag',$translation->id()],
             'example'=>$inherited,'values'=>['report_body:bard_heading:h2:1'=>'Regionale bevindingen'],'omit_on_create'=>[]]);
         $regionalUrl = $regional['url'].'inspectiegids/'.$slug;
-        $regionalId = DraftWriter::create($dir,['url'=>$regionalUrl]+$delivery,$regionalPlan,$actor->id());
+        $primaryUrl = 'http://localhost:18752/inspectiegids/'.$slug;
+        $family = ['url_group_id'=>'502','primary_url_id'=>$delivery['url_id'],'primary_url'=>$primaryUrl,
+            'primary_language'=>str_replace('_','-',$delivery['language'])];
+        $member = ['url_family'=>$family,'url_id'=>'503','url'=>$regionalUrl]+$delivery;
+        try { DraftWriter::create($dir,$member,$regionalPlan,$actor->id()); throw new LogicException('Created an independent regional entry before the original.'); }
+        catch (\InSpace\NovaStatamic\WaitingForOriginal $waiting) { if ($waiting->family !== $family) { throw $waiting; } }
+        $primaryPlan = $regionalPlan;
+        $primaryPlan['scope'][0] = $example->locale();
+        $primaryPlan['values']['regional_note'] = 'Alleen bij het origineel';
+        $regionalPlan['omit_on_create'][] = 'regional_note';
+        $primaryId = DraftWriter::create($dir,['url_family'=>$family,'url'=>$primaryUrl]+$delivery,$primaryPlan,$actor->id());
+        $primaryDraft = Entry::find($primaryId);
+        $regionalId = DraftWriter::create($dir,$member,$regionalPlan,$actor->id());
         $regionalDraft = Entry::find($regionalId);
-        if ($regionalDraft->locale() !== 'regional' || $regionalDraft->absoluteUrl() !== $regionalUrl || $regionalDraft->published()
+        if ($regionalDraft->origin()?->id() !== $primaryId || DraftWriter::create($dir,$member,$regionalPlan,$actor->id()) !== $regionalId
+            || $regionalDraft->locale() !== 'regional' || $regionalDraft->absoluteUrl() !== $regionalUrl || $regionalDraft->published()
+            || $regionalDraft->value('regional_note') !== null || $primaryDraft->get('regional_note') !== 'Alleen bij het origineel'
             || $regionalDraft->get('title') !== 'Regionaal inspectieverslag'
             || $regionalDraft->get('report_body')[0]['content'][0]['text'] !== 'Regionale bevindingen'
             || $report->get('report_body') !== $inherited['report_body']) {
             throw new RuntimeException('Regional publication lost the captured design, locale or origin.');
         }
+        try {
+            DraftWriter::create($dir,['url'=>$regionalUrl.'-another','url_id'=>'504']+$member,$regionalPlan,$actor->id());
+            throw new LogicException('Created two localizations in one site.');
+        } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'another localization')) { throw $e; } }
+        $later = ['id'=>'00000000-0000-4000-8000-000000000099','version_number'=>2,'content_item_version_id'=>'999']+$member;
+        $updatedPlan = ['values'=>['title'=>'Bijgewerkt origineel advies'],'scope'=>$regionalPlan['scope'],
+            'example'=>$inherited,'omit_on_create'=>[]];
+        if (DraftWriter::create($dir,$later,$updatedPlan,$actor->id()) !== $regionalId
+            || Entry::find($regionalId)->origin()?->id() !== $primaryId || Entry::find($primaryId)->get('title') !== 'Regionaal inspectieverslag') {
+            throw new RuntimeException('Updating the localization lost its original or edited the original title.');
+        }
         echo "Wrote a regional native draft with an inherited formatted heading and its localized title.\n";
     } finally {
         if (isset($regionalDraft) && $regionalDraft->slug() === $slug && $regionalDraft->locale() === 'regional') { $regionalDraft->delete(); }
+        if (isset($primaryDraft) && $primaryDraft->slug() === $slug) { $primaryDraft->delete(); }
         if (isset($blueprint)) { $blueprint->delete(); }
         if (isset($guides)) { $guides->delete(); }
         \Statamic\Facades\Site::setSites($sites);

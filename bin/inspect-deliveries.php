@@ -151,6 +151,9 @@ try {
             $nativeId = ($worker || $report)
                 ? \InSpace\NovaStatamic\Connection::deliverDraft($directory,$key,$base,$site,$bytes,$actorId,$headers['x-nova-attempt-id'][0],$headers['etag'][0],$ready,$publication)
                 : \InSpace\NovaStatamic\Connection::createDraft($directory,$key,$base,$site,$snapshot,$actorId);
+            if (isset($snapshot['url_family']) && \InSpace\NovaStatamic\DraftWriter::primaryFamily($snapshot) !== null) {
+                $result['original_family'] = \InSpace\NovaStatamic\WaitingForOriginal::key($snapshot['url_family']);
+            }
             $public = ($publication['cms_status'] ?? null) === 'publish';
             $result[$public ? 'entry_id' : 'draft_id'] = $nativeId;
             if ($worker || $report) {
@@ -167,6 +170,9 @@ try {
     $process = static function (array $item) use ($processItem,$record,$worker): array {
         try {
             return $processItem($item);
+        } catch (\InSpace\NovaStatamic\WaitingForOriginal $error) {
+            if ($record) { $record($error->getMessage(),$item['id']); }
+            throw $error;
         } catch (\InSpace\NovaStatamic\ReportedPublicationFailure $error) {
             if ($record) { $record($error->getMessage(),$item['id']); }
             if (!$worker) { throw $error; }

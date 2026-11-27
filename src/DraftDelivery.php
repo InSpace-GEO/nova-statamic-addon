@@ -59,7 +59,7 @@ final class DraftDelivery
                     if ($draft->get($handle) !== $value) { throw new RuntimeException('Cannot verify the saved mapped fields.'); }
                 }
                 foreach ($updated ? [] : $plan['omit_on_create'] as $handle) {
-                    if ($draft->data()->has($handle)) { throw new RuntimeException('Cannot verify the saved omissions.'); }
+                    if ($draft->hasOrigin() ? $draft->value($handle) !== null : $draft->data()->has($handle)) { throw new RuntimeException('Cannot verify the saved omissions.'); }
                 }
                 $at = gmdate('Y-m-d\TH:i:s\Z');
                 $job['draft_id'] = $id;

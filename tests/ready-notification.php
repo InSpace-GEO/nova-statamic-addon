@@ -4,6 +4,7 @@ use InSpace\NovaStatamic\ReadyWake;
 use InSpace\NovaStatamic\DeliveryWorker;
 use InSpace\NovaStatamic\ServiceReadError;
 require __DIR__.'/../src/ServiceReadError.php';
+require __DIR__.'/../src/WaitingForOriginal.php';
 require __DIR__.'/../src/DeliveryWorker.php';
 require __DIR__.'/../src/DeliveryPage.php';
 
@@ -85,6 +86,33 @@ try {
     echo "One signed wake processed the next discovery page while an earlier item waited for retry.\n";
     $completed = Connection::handle($directory,$key,[])['discovery_completed_at'];
     checkReady(is_int($completed));
+    $familySite = '00000000-0000-4000-8000-000000000020';
+    $family = ['url_group_id'=>'10','primary_url_id'=>'20','primary_language'=>'nl'];
+    $familyKey = \InSpace\NovaStatamic\WaitingForOriginal::key($family);
+    $other = ['id'=>'00000000-0000-4000-8000-000000000043']+$second;
+    $memberAttempts = 0;
+    $processFamily = function ($delivery) use ($item,$other,$family,$familyKey,&$memberAttempts) {
+        if ($delivery['id'] === $other['id']) { return ['original_family'=>'30:40:nl']; }
+        if ($delivery['id'] !== $item['id']) { return ['original_family'=>$familyKey]; }
+        if (++$memberAttempts === 1) { throw new \InSpace\NovaStatamic\WaitingForOriginal($family); }
+        return ['localized'=>true];
+    };
+    $pages = [[$item],[],[$other],[],[$item,$second],[]];
+    $checkFamily = function () use (&$pages,$directory,$origin,$familySite,$processFamily) {
+        $discover = function ($cursor) use (&$pages) {
+            $items = array_shift($pages);
+            return json_encode(['items'=>$items,'next_cursor'=>$items ? (string)((int)$cursor+1) : $cursor]);
+        };
+        return DeliveryWorker::run($directory,$origin,$familySite,$discover,$processFamily);
+    };
+    $checkFamily();
+    $idle = $checkFamily();
+    $jobs = DeliveryWorker::failedDeliveries($directory,$origin,$familySite);
+    checkReady(!$idle['pending'] && !$idle['retry_at'] && $jobs[0]['block_reason'] === 'waiting_for_original' && $jobs[0]['failures'] === 0);
+    $checkFamily();
+    checkReady(!$checkFamily()['pending'] && $memberAttempts === 1);
+    checkReady($checkFamily()['more_work'] && $memberAttempts === 1);
+    checkReady($checkFamily()['items'] === [['localized'=>true]] && $memberAttempts === 2);
     $attempts = 0;
     $limited = function ($cursor) use (&$attempts) {
         if (++$attempts === 1) { throw new ServiceReadError(429,'120'); }

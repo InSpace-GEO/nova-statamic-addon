@@ -108,6 +108,7 @@ try {
         'primary_url'=>parse_url($publish['url'],PHP_URL_PATH)];
     foreach (['primary_language'=>'fr','primary_url'=>'/another-original','primary_url_id'=>'900','url_group_id'=>'0'] as $property=>$wrong) {
         $mismatch = $publish;
+        $mismatch['url_family']['primary_url'] = $publish['url'];
         $mismatch['url_family'][$property] = $wrong;
         try { \InSpace\NovaStatamic\DraftWriter::primaryFamily($mismatch); throw new LogicException('Accepted an inconsistent family identity.'); }
         catch (RuntimeException $e) { if (!preg_match('/family|primary URL/i',$e->getMessage())) { throw $e; } }

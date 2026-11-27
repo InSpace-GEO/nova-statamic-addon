@@ -52,22 +52,57 @@ final class DraftWriter
             throw new RuntimeException('The delivery has an invalid URL family.');
         }
         $language = strtolower(str_replace('_','-',(string)($delivery['language'] ?? '')));
-        if ($family['primary_url_id'] !== $delivery['url_id'] || strtolower($family['primary_language']) !== $language) {
-            throw new RuntimeException('This family member requires a linked Statamic localization.');
-        }
         $primary = $family['primary_url'];
-        $path = parse_url($delivery['url'],PHP_URL_PATH);
-        $absolute = preg_match('~^https?://~i',$primary);
-        if ($primary === '' || str_starts_with($primary,'//') || strpbrk($primary,'?#') !== false
-            || rtrim($absolute ? $primary : '/'.ltrim($primary,'/'),'/') !== rtrim($absolute ? $delivery['url'] : (string)$path,'/')) {
-            throw new RuntimeException('The primary URL differs from the delivery destination.');
+        if ($primary === '' || str_starts_with($primary,'//') || preg_match('~[?#\s\\\\]|(?:^|/)(?:\.|%2e){1,2}(?:/|$)~i',$primary)
+            || (parse_url($primary,PHP_URL_SCHEME) !== null && !NativeField::validUrl($primary))) {
+            throw new RuntimeException('The primary URL in the delivery family is invalid.');
         }
+        $sameUrl = self::matchesPrimaryUrl($primary,$delivery['url']);
+        $original = $family['primary_url_id'] === $delivery['url_id'] && strtolower($family['primary_language']) === $language;
+        // Regional domains may share a path. Resolve a relative original against the retained entry.
+        if (($original && !$sameUrl) || (!$original && $sameUrl && preg_match('~^https?://~i',$primary))) {
+            throw new RuntimeException('The primary URL differs from the family identity.');
+        }
+        if (!$original) { return null; }
         return $family['url_group_id'];
+    }
+
+    private static function matchesPrimaryUrl(string $primary,string $url): bool
+    {
+        return preg_match('~^https?://~i',$primary) ? rtrim($primary,'/') === rtrim($url,'/')
+            : rtrim('/'.ltrim($primary,'/'),'/') === rtrim((string)parse_url($url,PHP_URL_PATH),'/');
+    }
+
+    private static function familyPath(string $directory,string $group,array $owner): string
+    {
+        return $directory.'/family-'.hash('sha256',json_encode([$owner[0],$owner[1],$group],JSON_THROW_ON_ERROR));
+    }
+
+    private static function translationOrigin(string $directory,array $family,array $owner,$candidate,$actor)
+    {
+        $path = self::familyPath($directory,$family['url_group_id'],$owner);
+        if (!is_file($path)) { throw new WaitingForOriginal($family); }
+        $anchor = json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR);
+        if (array_slice($anchor['owner'],0,4) !== array_slice($owner,0,4) || $anchor['owner'][4] !== $family['primary_url_id']
+            || !self::matchesPrimaryUrl($family['primary_url'],$anchor['url'])) {
+            throw new RuntimeException('The URL family identifies a different original entry.');
+        }
+        $journal = $directory.'/'.hash('sha256',json_encode([$anchor['locale'],$anchor['url']],JSON_THROW_ON_ERROR));
+        $record = is_file($journal) ? json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR) : [];
+        if (empty($record['committed'])) { throw new WaitingForOriginal($family); }
+        $entry = Entry::find($anchor['entry_id']);
+        if (!$entry || $entry->hasOrigin() || $record['id'] !== $entry->id() || $record['owner'] !== $anchor['owner']
+            || $record['url_group_id'] !== $family['url_group_id'] || $entry->locale() !== $anchor['locale']
+            || rtrim($entry->absoluteUrl(),'/') !== $anchor['url'] || $entry->locale() === $candidate->locale()
+            || !in_array(strtolower($family['primary_language']),[strtolower(str_replace('_','-',$entry->site()->locale())),strtolower($entry->site()->shortLocale())],true)
+            || $entry->collectionHandle() !== $candidate->collectionHandle() || $entry->blueprint()->handle() !== $candidate->blueprint()->handle()
+            || !$actor->can('edit',$entry)) { throw new RuntimeException('The native original or its localization permissions changed.'); }
+        return $entry;
     }
 
     private static function retainPrimary(string $directory,string $group,array $owner,string $url,string $locale,?string $id): string
     {
-        $path = $directory.'/family-'.hash('sha256',json_encode([$owner[0],$owner[1],$group],JSON_THROW_ON_ERROR));
+        $path = self::familyPath($directory,$group,$owner);
         $lock = fopen($path.'.lock','c');
         if (!$lock || !flock($lock,LOCK_EX)) { throw new RuntimeException('Could not lock the URL family.'); }
         try {
@@ -224,6 +259,21 @@ final class DraftWriter
             $owner = [$plan['origin'] ?? null,$delivery['site_id'],$delivery['client_id'],$delivery['domain_id'],$delivery['url_id'],$delivery['content_item_id']];
             $record = is_file($path) ? json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR) : null;
             $existing = $record ? Entry::find($record['id']) : null;
+            $family = $delivery['url_family'] ?? null;
+            if ($family !== null && $group === null) {
+                $original = self::translationOrigin($directory,$family,$owner,$candidate,$actor);
+                $sibling = $original->in($locale);
+                if (($sibling && $sibling->id() !== ($record['id'] ?? null))
+                    || ($existing && $existing->origin()?->id() !== $original->id())) {
+                    throw new RuntimeException('This site already has another localization or the linked original changed.');
+                }
+                if ($record && ($record['original_id'] ?? null) !== $original->id()) {
+                    throw new RuntimeException('The retained localization belongs to a different original.');
+                }
+                $candidate->origin($original);
+                foreach ($plan['omit_on_create'] as $field) { $candidate->set($field,null); }
+            }
+            if (isset($record['original_id']) && !isset($original)) { throw new RuntimeException('This localization requires its retained URL family.'); }
             if ($dated) {
                 // Retain the creation date across interrupted saves. An editor owns the date after creation.
                 $date = $record['entry_date'] ?? now()->format('Y-m-d-His');
@@ -236,6 +286,7 @@ final class DraftWriter
             } else {
                 if (Entry::findByUri($candidate->uri(),$locale)) { throw new DestinationOccupied('The destination URL is already in use.'); }
                 $record = ['id'=>(string)Str::uuid(),'identity'=>$identity,'owner'=>$owner,'version'=>$delivery['version_number']];
+                if (isset($original)) { $record['original_id'] = $original->id(); }
                 if ($dated) { $record['entry_date'] = $date; }
                 if (!empty($plan['bard_targets'])) { $record['bard_targets'] = $plan['bard_targets']; }
                 foreach ($plan['markdown_targets'] ?? [] as $handle=>$targets) {
