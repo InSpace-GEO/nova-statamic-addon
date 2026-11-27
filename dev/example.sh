@@ -12,4 +12,4 @@ cp -Rn /extension/dev/demo/public/. public/
 cp -Rn /extension/dev/demo/content/. content/
 cp -Rn /extension/dev/demo/resources/. resources/
 chown -R application:application content resources/blueprints public/assets/nova-fixtures
-su -s /bin/sh application -c 'php please stache:clear && php please stache:warm'
+su -s /bin/sh application -c 'php please stache:clear && php /extension/dev/pages-tree.php && php please stache:warm'

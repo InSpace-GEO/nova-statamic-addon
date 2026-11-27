@@ -257,9 +257,6 @@ final class DraftWriter
         if (!self::acceptsLanguage($language,$example->site())) {
             throw new RuntimeException('The delivery language does not match the configured Statamic site.');
         }
-        if ($example->collection()->structure()) {
-            throw new RuntimeException('The entry requires a structure writer.');
-        }
         $url = $delivery['url'] ?? null;
         if (!is_string($url) || !filter_var($url,FILTER_VALIDATE_URL)) { throw new RuntimeException('A native destination URL is required.'); }
         if (!self::siteOwnsUrl($locale,$url)) { throw new RuntimeException('The destination URL does not identify the Statamic site of this layout.'); }
@@ -310,6 +307,11 @@ final class DraftWriter
         if ($publish && !$actor->can('publish',$candidate)) { throw new RuntimeException('The posting user cannot publish in this collection.'); }
 
         if (!is_dir($directory) && !mkdir($directory,0700,true) && !is_dir($directory)) { throw new RuntimeException('Draft storage unavailable.'); }
+        $treeLock = null;
+        if ($candidate->hasStructure()) {
+            $treeLock = fopen($directory.'/tree-'.hash('sha256',json_encode([$collection,$locale],JSON_THROW_ON_ERROR)).'.lock','c');
+            if (!$treeLock || !flock($treeLock,LOCK_EX)) { throw new RuntimeException('Cannot lock the Pages tree.'); }
+        }
         $path = self::targetPath($directory,$locale,$url);
         $lock = fopen($path.'.lock','c');
         if (!$lock || !flock($lock,LOCK_EX)) { throw new RuntimeException('Could not lock the draft target.'); }
@@ -341,13 +343,23 @@ final class DraftWriter
                 $date = $record['entry_date'] ?? now()->format('Y-m-d-His');
                 $candidate->date($existing ? $existing->date()->copy() : $date);
             }
-            if (rtrim($candidate->absoluteUrl(),'/') !== rtrim($url,'/')) { throw new RuntimeException('The destination does not match this site and collection route.'); }
+            $placement = $treeLock ? TreePlacement::resolve($candidate,rtrim($url,'/'),$actor) : null;
+            $targetUrl = $placement ? rtrim($url,'/') : $candidate->absoluteUrl();
+            $targetUri = $placement['uri'] ?? $candidate->uri();
+            if ($placement && (!$existing || empty($record['committed'])) && !$actor->can('reorder',$candidate->collection())) {
+                throw new RuntimeException('The posting user cannot place entries in the Pages tree.');
+            }
+            if ($placement && $record && ($record['placement'] ?? null) !== $placement) {
+                throw new RuntimeException('The destination parent changed since this page was reserved.');
+            }
+            if (rtrim($targetUrl,'/') !== rtrim($url,'/')) { throw new RuntimeException('The destination does not match this site and collection route.'); }
             $newTarget = $record === null;
             if (!$newTarget) {
                 if (isset($record['owner']) && $record['owner'] !== $owner) { throw new RuntimeException('This URL belongs to another source.'); }
             } else {
-                if (Entry::findByUri($candidate->uri(),$locale)) { throw new DestinationOccupied('The destination URL is already in use.'); }
+                if (Entry::findByUri($targetUri,$locale)) { throw new DestinationOccupied('The destination URL is already in use.'); }
                 $record = ['id'=>(string)Str::uuid(),'identity'=>$identity,'owner'=>$owner,'version'=>$delivery['version_number'],'language'=>$language];
+                if ($placement) { $record['placement'] = $placement; }
                 if (isset($original)) { $record['original_id'] = $original->id(); }
                 if ($dated) { $record['entry_date'] = $date; }
                 if (!empty($plan['bard_targets'])) { $record['bard_targets'] = $plan['bard_targets']; }
@@ -358,10 +370,20 @@ final class DraftWriter
                     $record['bard_digests'][$parent] = hash('sha256',json_encode($plan['values'][$parent],JSON_THROW_ON_ERROR));
                 }
             }
+            if ($placement && !$existing && is_file($candidate->path())) { throw new DestinationOccupied('Another entry already uses this slug in the collection.'); }
+            if ($placement && $existing && empty($record['committed'])) {
+                if ($record['identity'] !== $identity || $existing->slug() !== $slug || $existing->collectionHandle() !== $collection
+                    || $existing->locale() !== $locale || $existing->blueprint()->handle() !== $blueprint || !$actor->can('edit',$existing)
+                    || ($publish && !$actor->can('publish',$existing))) { throw new RuntimeException('The interrupted page requires review.'); }
+                foreach ($plan['values'] as $handle=>$value) {
+                    if ($existing->get($handle) !== $value) { throw new RuntimeException('A mapped field changed before the page was placed.'); }
+                }
+                TreePlacement::finish($existing,$placement,$targetUrl,$publish);
+            }
             if ($group !== null) {
                 if ((isset($record['url_group_id']) && $record['url_group_id'] !== $group) || ($record['owner'] ?? null) !== $owner
                     || (!$newTarget && $record['identity'] !== $identity && ($delivery['version_number'] <= $record['version'] || empty($record['committed'])))
-                    || ($existing && ($existing->hasOrigin() || $existing->absoluteUrl() !== $candidate->absoluteUrl()))) {
+                    || ($existing && ($existing->hasOrigin() || $existing->absoluteUrl() !== $targetUrl))) {
                     throw new RuntimeException('The retained entry cannot be the original of this URL family.');
                 }
                 $record['id'] = self::retainPrimary($directory,$group,$owner,$url,$locale,$newTarget ? null : $record['id']);
@@ -386,9 +408,9 @@ final class DraftWriter
                     || (isset($record['pending']) && $record['pending'] !== $identity)) {
                     throw new RuntimeException('Another version owns this target or still needs recovery.');
                 }
-                if ($existing->absoluteUrl() !== $candidate->absoluteUrl() || $existing->locale() !== $locale
+                if ($existing->absoluteUrl() !== $targetUrl || $existing->locale() !== $locale
                     || $existing->collectionHandle() !== $collection || $existing->blueprint()->handle() !== $blueprint
-                    || Entry::findByUri($candidate->uri(),$locale)?->id() !== $existing->id() || !$actor->can('edit',$existing)
+                    || Entry::findByUri($targetUri,$locale)?->id() !== $existing->id() || !$actor->can('edit',$existing)
                     || (($publish || $existing->published()) && !$actor->can('publish',$existing))) {
                     throw new RuntimeException('The native update target or posting permission changed.');
                 }
@@ -417,7 +439,7 @@ final class DraftWriter
                     if (!$existing->save()) { throw new RuntimeException('Statamic could not update this entry.'); }
                 }
                 $saved = Entry::find($existing->id());
-                if (!$saved || $saved->published() !== $publish || $saved->absoluteUrl() !== $candidate->absoluteUrl()) {
+                if (!$saved || $saved->published() !== $publish || $saved->absoluteUrl() !== $targetUrl) {
                     throw new RuntimeException('Cannot verify the updated entry.');
                 }
                 foreach ($plan['values'] as $handle=>$value) {
@@ -438,7 +460,7 @@ final class DraftWriter
                 return $existing->id();
             }
             if ($existing) {
-                if ($existing->published() !== $publish || $existing->absoluteUrl() !== $candidate->absoluteUrl() || $existing->blueprint()->handle() !== $blueprint
+                if ($existing->published() !== $publish || $existing->absoluteUrl() !== $targetUrl || $existing->blueprint()->handle() !== $blueprint
                     || $existing->collectionHandle() !== $collection || !$actor->can('edit',$existing)) {
                     throw new RuntimeException('The retained draft requires review.');
                 }
@@ -455,7 +477,7 @@ final class DraftWriter
                 return $existing->id();
             }
             if (!empty($record['committed'])) { throw new RuntimeException('The previously saved native draft was removed.'); }
-            if (Entry::findByUri($candidate->uri(),$locale)) { throw new RuntimeException('The destination URL is already in use.'); }
+            if (Entry::findByUri($targetUri,$locale)) { throw new RuntimeException('The destination URL is already in use.'); }
             foreach ($plan['fixed_terms'] ?? [] as $handle=>$ids) {
                 $data[$handle] = NativeField::fixedTermValue($fields->get($handle),$locale,$actor,$ids);
                 $candidate->set($handle,$data[$handle]);
@@ -465,11 +487,13 @@ final class DraftWriter
             self::validateEntry($candidate,$slug,$publish);
             $candidate->id($record['id']);
             if (!empty($record['fixed_values'])) { self::store($path,$record); }
+            if ($placement) { $candidate->published(false); }
             if (!$candidate->save()) { throw new RuntimeException('Statamic could not save this draft.'); }
+            if ($placement) { TreePlacement::finish($candidate,$placement,$targetUrl,$publish); }
             if (!empty($record['fixed_values'])) { self::verifyFixedValues(Entry::find($record['id']),$record); }
             self::store($path,$record + ['committed'=>true]);
             return $candidate->id();
-        } finally { flock($lock,LOCK_UN); fclose($lock); }
+        } finally { flock($lock,LOCK_UN); fclose($lock); if ($treeLock) { fclose($treeLock); } }
     }
 
     private static function verifyFixedValues($entry,array $record): void

@@ -1,0 +1,9 @@
+title: Page
+tabs:
+  main:
+    sections:
+      - fields:
+          - handle: title
+            field: { type: text, display: Title, validate: required }
+          - handle: content
+            field: { type: markdown, display: Content }
