@@ -123,7 +123,7 @@ Route::post('nova/rules', function (Request $request) {
                     if ($child['characterLimit'] !== null) { $limits[$key] = $child['characterLimit']; }
                 }
             }
-            if ($field->type() !== 'markdown' || !is_string($source = $exampleData[$field->handle()] ?? null)) { continue; }
+            if ($field->type() !== 'markdown' || !is_string($source = $exampleData[$field->handle()] ?? '')) { continue; }
             $handle = $field->handle();
             if (!in_array($handle,['title','slug','id','blueprint','template','layout','origin','author','published','redirect','date'],true)) {
                 $available[$handle] = !$field->isRequired();
