@@ -181,7 +181,7 @@ try {
         }
     };
     if ($worker) {
-        $run = fn (?string $wake = null) => \InSpace\NovaStatamic\DeliveryWorker::run($directory,$base,$site,$discover,$process,generation:$credentials['auth_generation'] ?? '',wake:$wake);
+        $run = fn (?string $wake = null) => \InSpace\NovaStatamic\DeliveryWorker::run($directory,$base,$site,$discover,$process,generation:$credentials['auth_generation'] ?? '',wake:$wake,tokenGeneration:$credentials['token_generation'] ?? 0);
         $result = $ready ? \InSpace\NovaStatamic\ReadyWake::drain(\InSpace\NovaStatamic\ReadyWake::path($directory,$base,$site),$run) : $run();
         echo json_encode($result,JSON_THROW_ON_ERROR).PHP_EOL;
         exit(empty($result['errors']) ? 0 : 1);
