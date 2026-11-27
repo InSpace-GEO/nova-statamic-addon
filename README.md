@@ -27,7 +27,7 @@ For Replicator fields, step 3 lists the text, textarea and link fields in each e
 
 Later deliveries follow the block's native ID when an editor reorders or inserts steps. Other blocks and fields keep their current values. If a mapped block has been deleted, disabled, given another set type or assigned a duplicate ID, the delivery stops for review.
 
-For deliveries with URL-family metadata, the addon can create the original entry and retain its native ID. The original must match the family’s primary URL, URL ID and language. A translation can then link to that original in another site of the same collection and blueprint. If the translation arrives first, the worker retains it until the matching original is delivered. The delivery log shows the wait.
+For deliveries with URL-family metadata, the addon can create the original entry and retain its native ID. The original must match the family’s primary URL, URL ID and language. A translation can then link to that original in another site of the same collection and blueprint. If the translation arrives first, the worker retains it until the matching original is delivered. The delivery log shows the wait. If NOVA published the original before posting-service supplied URL-family metadata, the addon can link it from its saved delivery record after verifying the service identity, native entry, URL, locale and editing permissions.
 
 A dated collection such as **Nieuws** can sync its stable URL prefix for all years. For example, the route `/nieuws/{year}/{slug}` offers **Sync for /nieuws/**.
 

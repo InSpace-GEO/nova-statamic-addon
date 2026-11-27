@@ -154,6 +154,10 @@ try {
             if (isset($snapshot['url_family']) && \InSpace\NovaStatamic\DraftWriter::primaryFamily($snapshot) !== null) {
                 $result['original_family'] = \InSpace\NovaStatamic\WaitingForOriginal::key($snapshot['url_family']);
             }
+            if (!isset($snapshot['url_family'])) {
+                $result['original_slot'] = ':'.$snapshot['url_id'].':'.strtolower(str_replace('_','-',$snapshot['language']));
+                $result['original_url'] = $snapshot['url'];
+            }
             $public = ($publication['cms_status'] ?? null) === 'publish';
             $result[$public ? 'entry_id' : 'draft_id'] = $nativeId;
             if ($worker || $report) {

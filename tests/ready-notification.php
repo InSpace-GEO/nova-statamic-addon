@@ -5,6 +5,7 @@ use InSpace\NovaStatamic\DeliveryWorker;
 use InSpace\NovaStatamic\ServiceReadError;
 require __DIR__.'/../src/ServiceReadError.php';
 require __DIR__.'/../src/WaitingForOriginal.php';
+require __DIR__.'/../src/DraftWriter.php';
 require __DIR__.'/../src/DeliveryWorker.php';
 require __DIR__.'/../src/DeliveryPage.php';
 
@@ -87,13 +88,12 @@ try {
     $completed = Connection::handle($directory,$key,[])['discovery_completed_at'];
     checkReady(is_int($completed));
     $familySite = '00000000-0000-4000-8000-000000000020';
-    $family = ['url_group_id'=>'10','primary_url_id'=>'20','primary_language'=>'nl'];
-    $familyKey = \InSpace\NovaStatamic\WaitingForOriginal::key($family);
+    $family = ['url_group_id'=>'10','primary_url_id'=>'20','primary_language'=>'nl','primary_url'=>'/nl/oorsprong'];
     $other = ['id'=>'00000000-0000-4000-8000-000000000043']+$second;
     $memberAttempts = 0;
-    $processFamily = function ($delivery) use ($item,$other,$family,$familyKey,&$memberAttempts) {
-        if ($delivery['id'] === $other['id']) { return ['original_family'=>'30:40:nl']; }
-        if ($delivery['id'] !== $item['id']) { return ['original_family'=>$familyKey]; }
+    $processFamily = function ($delivery) use ($item,$other,$family,&$memberAttempts) {
+        if ($delivery['id'] === $other['id']) { return ['original_slot'=>':20:nl','original_url'=>'https://example.test/nl/ander']; }
+        if ($delivery['id'] !== $item['id']) { return ['original_slot'=>':20:nl','original_url'=>'https://example.test/nl/oorsprong']; }
         if (++$memberAttempts === 1) { throw new \InSpace\NovaStatamic\WaitingForOriginal($family); }
         return ['localized'=>true];
     };

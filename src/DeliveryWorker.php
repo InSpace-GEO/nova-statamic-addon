@@ -175,10 +175,13 @@ final class DeliveryWorker
                 try {
                     $result = $deliver($job['item']);
                     $completed[] = $result;
-                    if (isset($result['original_family'])) {
+                    if (isset($result['original_family']) || isset($result['original_slot'])) {
                         foreach ($state['waiting'] ?? [] as $waitingId=>$waiting) {
-                            if ($waiting['family'] !== $result['original_family']) { continue; }
-                            unset($state['waiting'][$waitingId],$waiting['family']);
+                            if ($waiting['family'] !== ($result['original_family'] ?? null)) {
+                                if (!isset($result['original_slot']) || !str_ends_with($waiting['family'],$result['original_slot'])) { continue; }
+                                if (isset($waiting['primary_url']) && !DraftWriter::matchesPrimaryUrl($waiting['primary_url'],$result['original_url'])) { continue; }
+                            }
+                            unset($state['waiting'][$waitingId],$waiting['family'],$waiting['primary_url']);
                             $state['pending'][$waitingId] = $waiting;
                             $released = true;
                         }
@@ -186,6 +189,7 @@ final class DeliveryWorker
                     unset($state['pending'][$id]);
                 } catch (WaitingForOriginal $e) {
                     $job['family'] = WaitingForOriginal::key($e->family);
+                    $job['primary_url'] = $e->family['primary_url'] ?? null;
                     $state['waiting'][$id] = $job;
                     unset($state['pending'][$id]);
                 } catch (Throwable $e) {

@@ -67,7 +67,7 @@ final class DraftWriter
         return $family['url_group_id'];
     }
 
-    private static function matchesPrimaryUrl(string $primary,string $url): bool
+    public static function matchesPrimaryUrl(string $primary,string $url): bool
     {
         return preg_match('~^https?://~i',$primary) ? rtrim($primary,'/') === rtrim($url,'/')
             : rtrim('/'.ltrim($primary,'/'),'/') === rtrim((string)parse_url($url,PHP_URL_PATH),'/');
@@ -78,25 +78,59 @@ final class DraftWriter
         return $directory.'/family-'.hash('sha256',json_encode([$owner[0],$owner[1],$group],JSON_THROW_ON_ERROR));
     }
 
+    /** Before URL families, the per-URL journal already recorded the original's service and native identity. */
+    private static function findOriginalCheckpoint(string $directory,array $family,array $owner): ?array
+    {
+        $primary = $family['primary_url'];
+        $matches = [];
+        foreach (\Statamic\Facades\Site::all() as $site) {
+            if (!in_array(strtolower($family['primary_language']),[strtolower(str_replace('_','-',$site->locale())),strtolower($site->shortLocale())],true)) { continue; }
+            $base = parse_url($site->absoluteUrl());
+            $url = preg_match('~^https?://~i',$primary) ? $primary
+                : $base['scheme'].'://'.$base['host'].(isset($base['port']) ? ':'.$base['port'] : '').'/'.ltrim($primary,'/');
+            $url = rtrim($url,'/');
+            if (!self::siteOwnsUrl($site->handle(),$url)) { continue; }
+            $file = self::targetPath($directory,$site->handle(),$url);
+            if (!is_file($file)) { continue; }
+            $record = json_decode(file_get_contents($file),true,flags:JSON_THROW_ON_ERROR);
+            if (empty($record['committed']) || !isset($record['owner'])) { continue; }
+            if (array_slice($record['owner'],0,5) !== [...array_slice($owner,0,4),$family['primary_url_id']]) { continue; }
+            $matches[] = ['owner'=>$record['owner'],'url'=>$url,'locale'=>$site->handle(),'entry_id'=>$record['id']];
+        }
+        if (count($matches)>1) { throw new RuntimeException('Multiple retained originals match this URL family. Review the regional sites.'); }
+        return $matches[0] ?? null;
+    }
+
+    private static function targetPath(string $directory,string $locale,string $url): string
+    {
+        return $directory.'/'.hash('sha256',json_encode([$locale,rtrim($url,'/')],JSON_THROW_ON_ERROR));
+    }
+
     private static function translationOrigin(string $directory,array $family,array $owner,$candidate,$actor)
     {
         $path = self::familyPath($directory,$family['url_group_id'],$owner);
-        if (!is_file($path)) { throw new WaitingForOriginal($family); }
-        $anchor = json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR);
+        $anchor = is_file($path) ? json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR) : self::findOriginalCheckpoint($directory,$family,$owner);
+        if (!$anchor) { throw new WaitingForOriginal($family); }
         if (array_slice($anchor['owner'],0,4) !== array_slice($owner,0,4) || $anchor['owner'][4] !== $family['primary_url_id']
             || !self::matchesPrimaryUrl($family['primary_url'],$anchor['url'])) {
             throw new RuntimeException('The URL family identifies a different original entry.');
         }
-        $journal = $directory.'/'.hash('sha256',json_encode([$anchor['locale'],$anchor['url']],JSON_THROW_ON_ERROR));
+        $journal = self::targetPath($directory,$anchor['locale'],$anchor['url']);
         $record = is_file($journal) ? json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR) : [];
         if (empty($record['committed'])) { throw new WaitingForOriginal($family); }
         $entry = Entry::find($anchor['entry_id']);
         if (!$entry || $entry->hasOrigin() || $record['id'] !== $entry->id() || $record['owner'] !== $anchor['owner']
-            || $record['url_group_id'] !== $family['url_group_id'] || $entry->locale() !== $anchor['locale']
+            || (isset($record['url_group_id']) && $record['url_group_id'] !== $family['url_group_id']) || $entry->locale() !== $anchor['locale']
             || rtrim($entry->absoluteUrl(),'/') !== $anchor['url'] || $entry->locale() === $candidate->locale()
             || !in_array(strtolower($family['primary_language']),[strtolower(str_replace('_','-',$entry->site()->locale())),strtolower($entry->site()->shortLocale())],true)
             || $entry->collectionHandle() !== $candidate->collectionHandle() || $entry->blueprint()->handle() !== $candidate->blueprint()->handle()
             || !$actor->can('edit',$entry)) { throw new RuntimeException('The native original or its localization permissions changed.'); }
+        if (!isset($record['url_group_id']) || !is_file($path)) {
+            // The connection lock covers both journals. A replay can finish an interrupted adoption.
+            self::retainPrimary($directory,$family['url_group_id'],$anchor['owner'],$anchor['url'],$anchor['locale'],$entry->id());
+            $record['url_group_id'] = $family['url_group_id'];
+            self::store($journal,$record);
+        }
         return $entry;
     }
 
@@ -251,7 +285,7 @@ final class DraftWriter
         if ($publish && !$actor->can('publish',$candidate)) { throw new RuntimeException('The posting user cannot publish in this collection.'); }
 
         if (!is_dir($directory) && !mkdir($directory,0700,true) && !is_dir($directory)) { throw new RuntimeException('Draft storage unavailable.'); }
-        $path = $directory.'/'.hash('sha256',json_encode([$locale,rtrim($url,'/')],JSON_THROW_ON_ERROR));
+        $path = self::targetPath($directory,$locale,$url);
         $lock = fopen($path.'.lock','c');
         if (!$lock || !flock($lock,LOCK_EX)) { throw new RuntimeException('Could not lock the draft target.'); }
         try {

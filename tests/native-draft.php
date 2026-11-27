@@ -69,8 +69,11 @@ try {
         $primaryPlan['scope'][0] = $example->locale();
         $primaryPlan['values']['regional_note'] = 'Alleen bij het origineel';
         $regionalPlan['omit_on_create'][] = 'regional_note';
-        $primaryId = DraftWriter::create($dir,['url_family'=>$family,'url'=>$primaryUrl]+$delivery,$primaryPlan,$actor->id());
+        $primaryId = DraftWriter::create($dir,['url'=>$primaryUrl]+$delivery,$primaryPlan,$actor->id());
         $primaryDraft = Entry::find($primaryId);
+        $wrong = ['url_family'=>['primary_url_id'=>'99999']+$family]+$member;
+        try { DraftWriter::create($dir,$wrong,$regionalPlan,$actor->id()); throw new LogicException('Adopted an original with a different URL ID.'); }
+        catch (\InSpace\NovaStatamic\WaitingForOriginal $waiting) { if ($waiting->family !== $wrong['url_family']) { throw $waiting; } }
         $regionalId = DraftWriter::create($dir,$member,$regionalPlan,$actor->id());
         $regionalDraft = Entry::find($regionalId);
         if ($regionalDraft->origin()?->id() !== $primaryId || DraftWriter::create($dir,$member,$regionalPlan,$actor->id()) !== $regionalId
