@@ -112,7 +112,7 @@ final class LayoutRules
     }
 
     /** A scope is a native design and locale/store binding supplied by the CMS. */
-    public static function handle(string $directory, array $scope, string $field, array $input, ?array $available = null, array $valueTypes = [], bool $shareDesign = false,array $labels = []): array
+    public static function handle(string $directory, array $scope, string $field, array $input, ?array $available = null, array $valueTypes = [], bool $shareDesign = false,array $labels = [],?callable $validateTerms = null): array
     {
         $available ??= [$field => true];
         $type = $input['contentType'] ?? null;
@@ -179,6 +179,10 @@ final class LayoutRules
                             if (!array_key_exists($target,$available) || isset($next[$target]) || array_key_exists($target,$changes)
                                 || !isset(self::purposes($target,$type,$available[$target],$valueTypes[$target] ?? 'text')[$rule['purpose']])) {
                                 throw new InvalidArgumentException('Choose an available, unmapped field that supports this purpose.');
+                            }
+                            if ($rule['purpose'] === 'fixed_terms') {
+                                if (!$validateTerms) { throw new InvalidArgumentException('Review the selected terms before moving this rule.'); }
+                                $validateTerms($target,$rule['terms']);
                             }
                             $next[$target] = $rule;
                         }

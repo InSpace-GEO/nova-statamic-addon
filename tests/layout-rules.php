@@ -76,6 +76,23 @@ try {
     $projection = LayoutRules::handle($dir,$scope,'body',$project,['body'=>true,'search_title'=>true]);
     check($projection['omissions'] === ['body'] && array_values($projection['targets']) === ['search_title'], 'Repaired layout should synchronize with the new handle.');
     $roleScope = ['role compatibility'];
+    $termScope = ['taxonomy field repair'];
+    $termRule = ['purpose'=>'fixed_terms','terms'=>['subjects::maintenance','subjects::repair']];
+    LayoutRules::handle($dir,$termScope,'old_terms',['changes'=>json_encode(['old_terms'=>$termRule])] + $batch,
+        ['old_terms'=>true],['old_terms'=>'fixed_terms']);
+    $termRepair = ['revision'=>'1','changes'=>'{}','repairs'=>'{"old_terms":"new_terms"}'] + $batch;
+    $repairTerms = fn ($input,$validate) => LayoutRules::handle($dir,$termScope,'new_terms',$input,
+        ['new_terms'=>true],['new_terms'=>'fixed_terms'],false,[],$validate);
+    try {
+        $repairTerms($termRepair,static function () { throw new RuntimeException('Terms unavailable'); });
+        throw new LogicException('Incompatible term repair saved.');
+    } catch (RuntimeException $error) { if ($error->getMessage() !== 'Terms unavailable') { throw $error; } }
+    $originalTerms = $repairTerms(['contentType'=>'category'] + $read,null);
+    check($originalTerms['revision'] === 1 && isset($originalTerms['fields']['old_terms']), 'Failed repair changed the saved term rule.');
+    $movedTerms = $repairTerms($termRepair,static function ($handle,$ids) use ($termRule) {
+        check($handle === 'new_terms' && $ids === $termRule['terms'], 'Repair must check the original terms on the replacement field.');
+    });
+    check($movedTerms['revision'] === 2 && $movedTerms['fields']['new_terms']['terms'] === $termRule['terms'], 'Compatible term repair lost its selections.');
     $inventory = ['title'=>false,'intro'=>true,'bodyHeading'=>true,'seoTitle'=>true,'meta_description'=>true];
     $menu = LayoutRules::handle($dir,$roleScope,'title',$read,$inventory);
     $seo = LayoutRules::handle($dir,$roleScope,'title',$read,$inventory + ['browserCopy'=>true,'searchSnippet'=>true,'seoDescription'=>true],

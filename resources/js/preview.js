@@ -424,6 +424,8 @@ function setupRules(form) {
       select.add(new Option('Remove rule from layout', 'remove'));
       for (const option of field.options) {
         const target = option.value;
+        if (saved.purpose === 'fixed_terms' && (saved.terms.some(id=>!Object.hasOwn(model.termOptions[target] || {},id))
+            || (model.termLimits[target] > 0 && saved.terms.length > model.termLimits[target]))) continue;
         if ((reserved.has(target) && model.repairs[handle] !== target)
             || Object.hasOwn(model.fields, target) || Object.hasOwn(model.changes, target)
             || !Object.hasOwn(model.purposes[target] || {}, saved.purpose)) continue;
@@ -620,6 +622,7 @@ function setupRules(form) {
       next.blockLabels = result.blockLabels || {};
       next.collectionPrefix = result.collectionPrefix;
       next.termOptions = result.termOptions || {};
+      next.termLimits = result.termLimits || {};
       if (seq !== ticket && operation === 'read') return;
       next.layoutOwner = result.layoutOwner;
       if (active === identity && owner !== result.layoutOwner) {

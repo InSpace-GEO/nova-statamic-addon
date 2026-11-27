@@ -11,6 +11,10 @@ if (!$example || rtrim($example->absoluteUrl(),'/') !== 'http://localhost:18752/
     throw new RuntimeException('This test requires the local Werkgebieden fixture.');
 }
 $actor = User::findByEmail('editor@example.test');
+$retiredTaxonomy = new \Statamic\Fields\Field('topics',['type'=>'terms','taxonomies'=>['removed-taxonomy']]);
+if (\InSpace\NovaStatamic\NativeField::termOptions($retiredTaxonomy,$example->locale(),$actor) !== []) {
+    throw new RuntimeException('A retired taxonomy exposed terms from another taxonomy.');
+}
 $dir = sys_get_temp_dir().'/nova-draft-'.bin2hex(random_bytes(10));
 $slug = 'nova-test-'.bin2hex(random_bytes(6));
 $delivery = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0000-4000-8000-000000000002',

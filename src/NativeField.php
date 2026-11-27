@@ -46,6 +46,7 @@ final class NativeField
             $taxonomy = \Statamic\Facades\Taxonomy::findByHandle($handle);
             return $taxonomy && $user->can('view',$taxonomy);
         });
+        if (!$taxonomies) { return []; }
         $query = \Statamic\Facades\Term::query()->whereIn('taxonomy',array_values($taxonomies))->where('site',$site);
         if ($ids !== null) { $query->whereIn('id',$ids); }
         $options = [];

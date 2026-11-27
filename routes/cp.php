@@ -165,13 +165,15 @@ Route::post('nova/rules', function (Request $request) {
             'saveLayout' => json_decode((string)$request->input('changes','{}'),true),
             default => [],
         };
+        $validateTerms = fn ($handle,$ids) => NativeField::fixedTermValue($editable->get($handle),$entry->locale(),auth()->user(),$ids);
         foreach (is_array($changes) ? $changes : [] as $handle=>$change) {
             if (($change['purpose'] ?? null) === 'fixed_terms') {
-                NativeField::fixedTermValue($editable->get($handle),$entry->locale(),auth()->user(),is_array($change['terms'] ?? null) ? $change['terms'] : []);
+                $validateTerms($handle,is_array($change['terms'] ?? null) ? $change['terms'] : []);
             }
         }
-        $layout = \InSpace\NovaStatamic\Connection::layout($directory,$key,$scope,$data['field'],$request->all(),$available,$valueTypes,$templateLabels);
+        $layout = \InSpace\NovaStatamic\Connection::layout($directory,$key,$scope,$data['field'],$request->all(),$available,$valueTypes,$templateLabels,$validateTerms);
         $termOptions = [];
+        $termLimits = [];
         $samples = [];
         foreach ($editable->keys() as $handle) {
             $value = $exampleData[$handle] ?? null;
@@ -188,6 +190,7 @@ Route::post('nova/rules', function (Request $request) {
             if (in_array($valueTypes[$handle],['terms','fixed_terms'],true)) {
                 if ($valueTypes[$handle] === 'fixed_terms') {
                     $termOptions[$handle] = NativeField::termOptions($editable->get($handle),$entry->locale(),auth()->user());
+                    $termLimits[$handle] = (int)$editable->get($handle)->get('max_items');
                 }
                 $terms = $entry->augmentedValue($handle)->value();
                 if ($terms instanceof \Statamic\Contracts\Query\Builder) { $terms = $terms->get(); }
@@ -203,7 +206,7 @@ Route::post('nova/rules', function (Request $request) {
             }
             if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
         }
-        return response()->json($layout + ['previewValues'=>$samples+array_filter($blocks,fn ($value)=>$value !== ''),'blockLabels'=>$labels,'termOptions'=>$termOptions,'collectionPrefix'=>$route['path_prefix'] ?? null]);
+        return response()->json($layout + ['previewValues'=>$samples+array_filter($blocks,fn ($value)=>$value !== ''),'blockLabels'=>$labels,'termOptions'=>$termOptions,'termLimits'=>$termLimits,'collectionPrefix'=>$route['path_prefix'] ?? null]);
     } catch (InvalidArgumentException|RuntimeException $error) {
         return response()->json(['error'=>$error->getMessage()],422);
     }
