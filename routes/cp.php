@@ -74,7 +74,9 @@ Route::post('nova/connection', function (Request $request) {
             $input['posting_user_email'] = $actor?->email() ?? '';
         }
         $result = \InSpace\NovaStatamic\Connection::handle(storage_path('app/private/nova-connection'),(string)config('app.key'),$input);
-        if ($result['resume_discovery']) { \InSpace\NovaStatamic\ReadyWake::runAfterResponse(base_path(),dirname(__DIR__).'/bin/inspect-deliveries.php'); }
+        if ($result['resume_discovery'] && !\InSpace\NovaStatamic\ReadyWake::runAfterResponse(base_path(),dirname(__DIR__).'/bin/inspect-deliveries.php')) {
+            throw new \RuntimeException('Delivery check pending. Check the PHP CLI executable, worker script and web PHP process functions.');
+        }
         return response()->json($result);
     } catch (InvalidArgumentException|RuntimeException $e) {
         return response()->json(['error'=>$e->getMessage()], 422);
