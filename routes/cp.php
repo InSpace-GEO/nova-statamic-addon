@@ -129,7 +129,7 @@ Route::post('nova/rules', function (Request $request) {
                 $available[$handle] = !$field->isRequired();
                 $valueTypes[$handle] = 'rich_text';
                 $templateLabels[$handle] = $labels[$handle] = $field->display().' · Complete article';
-                $blocks[$handle] = strip_tags((string)$field->fieldtype()->augment($source));
+                $blocks[$handle] = ['articleBlocks'=>\InSpace\NovaStatamic\MarkdownArticle::previewBlocks((string)$field->fieldtype()->augment($source))];
             }
             foreach (\InSpace\NovaStatamic\MarkdownBlocks::discover($field->handle(),$source) as $key=>$block) {
                 $blocks[$key] = $block['text'];

@@ -994,6 +994,7 @@ function setup(form) {
     const linkFields = new Set([...field.options].filter(option => option.dataset.valueType === 'url').map(option => option.value));
     // Match both halves of a native Markdown link. A label or URL alone can be shared by several buttons.
     const markdownLinks = new Map();
+    const articles = new Map();
     const linkKey = (tag, label, href) => JSON.stringify([tag, normalize(label), href]);
     for (const handle of linkFields) {
       if (!/:(md_link|md_image):/.test(handle) || !handle.endsWith(':url')) continue;
@@ -1007,6 +1008,13 @@ function setup(form) {
       markdownLinks.get(key).push(label);
     }
     for (const [handle, value] of Object.entries(values)) {
+      if (Array.isArray(value?.articleBlocks)) {
+        if (!marked.has(handle) && selectable.has(handle) && value.articleBlocks.length) {
+          const key = JSON.stringify(value.articleBlocks.map(({tag,text}) => [tag,normalize(text)]));
+          articles.set(key, articles.has(key) ? null : handle);
+        }
+        continue;
+      }
       if (handle.includes(':md_image:')) continue;
       if (Array.isArray(value)) {
         if (marked.has(handle) || !value.length) continue;
@@ -1099,6 +1107,25 @@ function setup(form) {
     // Multiple occurrences are trustworthy only when the template identifies the field.
     for (const [handle,nodes] of byHandle) {
       if (nodes.length > 1 && !marked.has(handle) && !values[handle]?.[0]?.image) byHandle.delete(handle);
+    }
+    for (const [key,handle] of articles) {
+      if (!handle) continue;
+      const blocks = JSON.parse(key);
+      let match;
+      for (const first of region.getElementsByTagName(blocks[0][0])) {
+        const nodes = [];
+        let node = first;
+        for (const [tag,text] of blocks) {
+          if (node?.localName !== tag || normalize(node.textContent) !== text ||
+              node.closest('nav,footer,[hidden],[aria-hidden="true"]') || !node.getClientRects().length) break;
+          nodes.push(node);
+          node = node.nextElementSibling;
+        }
+        if (nodes.length !== blocks.length) continue;
+        if (match) { match = null; break; }
+        match = nodes;
+      }
+      if (match) byHandle.set(handle,match);
     }
     return byHandle;
   }

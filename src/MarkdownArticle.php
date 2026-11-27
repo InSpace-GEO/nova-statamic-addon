@@ -10,6 +10,23 @@ use Statamic\Fields\Field;
 
 final class MarkdownArticle
 {
+    /** A theme can render these sibling blocks directly inside its main region. */
+    public static function previewBlocks(string $html): array
+    {
+        if ($html === '' || strlen($html) > 1048576) { return []; }
+        $document = new DOMDocument();
+        $document->loadHTML('<html><head><meta charset="utf-8"></head><body>'.$html.'</body></html>',
+            LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        $blocks = [];
+        foreach ($document->getElementsByTagName('body')->item(0)->childNodes as $node) {
+            if ($node->nodeType === XML_TEXT_NODE && trim($node->textContent) === '') { continue; }
+            if (!$node instanceof DOMElement || !in_array($node->tagName,['p','h1','h2','h3','h4','h5','h6','ul','ol','blockquote'],true)
+                || trim($node->textContent) === '') { return []; }
+            $blocks[] = ['tag'=>$node->tagName,'text'=>$node->textContent];
+        }
+        return $blocks;
+    }
+
     /** Convert with the destination's own rendering options and reject lossy conversions. */
     public static function convert(string $html, Field $field): string
     {
