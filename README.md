@@ -83,7 +83,9 @@ For a selected draft delivery, `--deliver-draft` uses the same delivery UUID and
 
 Run `docker compose exec -T --user application web php /extension/tests/draft-receipts.php` to test both interrupted receipt stages on the local Statamic installation with the HTTP fixture.
 
-For Pages collections using `{parent_uri}/{slug}`, the delivery URL selects the parent in the site's existing tree. The posting user needs permission to reorder entries for placement. NOVA saves the page as a draft, verifies its native URL and publishes it when requested. A missing parent, maximum-depth violation, or slug already used by another entry requires review. Mounted collections, custom tree routes and automatic propagation across sites require separate handling.
+For an unstructured collection with a route such as `{mount}/advies/{slug}`, NOVA uses the mount page on the example’s site to sync the collection’s URL prefix.
+
+For Pages collections using `{parent_uri}/{slug}`, the delivery URL selects the parent in the site's existing tree. The posting user needs permission to reorder entries for placement. NOVA saves the page as a draft, verifies its native URL and publishes it when requested. A missing parent, maximum-depth violation, or slug already used by another entry requires review. Mounted trees, custom tree routes and automatic propagation across sites require separate handling.
 
 A regional delivery such as `nl-BE` can use a site configured with the base locale `nl` when it is the only Dutch site and owns the destination URL. Later updates retain the regional identity of the original delivery.
 

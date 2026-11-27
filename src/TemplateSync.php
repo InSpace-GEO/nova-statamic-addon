@@ -9,9 +9,18 @@ final class TemplateSync
     {
         $collection = $entry->collection();
         $format = $collection->route($entry->locale());
-        if ($collection->structure() || $collection->mount() || !is_string($format)
-            || !preg_match('~^/?((?:[A-Za-z0-9_-]+/)+)((?:\{(?:year|month|day)\}/)*)\{slug\}$~D',$format,$match)) { return null; }
+        if ($collection->structure() || !is_string($format)) { return null; }
         $base = rtrim($entry->site()->absoluteUrl(),'/');
+        if (str_starts_with(ltrim($format,'/'),'{mount}/')) {
+            $mount = $collection->mount()?->in($entry->locale());
+            $mountUrl = $mount ? rtrim($mount->absoluteUrl(),'/') : null;
+            if ($mountUrl === null || ($mountUrl !== $base && !str_starts_with($mountUrl,$base.'/'))
+                || !DraftWriter::siteOwnsUrl($entry->locale(),$mountUrl.'/')) { return null; }
+            $format = substr($mountUrl,strlen($base)).'/'.substr(ltrim($format,'/'),strlen('{mount}/'));
+        } elseif ($collection->mount()) {
+            return null;
+        }
+        if (!preg_match('~^/?((?:[A-Za-z0-9_-]+/)+)((?:\{(?:year|month|day)\}/)*)\{slug\}$~D',$format,$match)) { return null; }
         $datePath = $match[2];
         if ($datePath !== '') {
             if (!$entry->hasDate() || !$entry->date()) { return null; }

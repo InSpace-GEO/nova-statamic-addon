@@ -192,6 +192,17 @@ try {
     if (\InSpace\NovaStatamic\TemplateSync::collectionRoute($article) !== ['path_prefix'=>'/nieuws/','installation_path'=>'/']) {
         throw new RuntimeException('The dated news route did not retain its year-independent collection prefix.');
     }
+    $mounted = Entry::find('e5c6a0f5-cd13-45b6-bcc1-806a82b2d602');
+    if (!$mounted || $mounted->absoluteUrl() !== 'http://localhost:18752/informatiecentrum/advies/camera-inspectie'
+        || \InSpace\NovaStatamic\TemplateSync::collectionRoute($mounted) !== ['path_prefix'=>'/informatiecentrum/advies/','installation_path'=>'/']) {
+        throw new RuntimeException('Mounted collection did not resolve its native example and stable route prefix.');
+    }
+    $mountedPlan = ['scope'=>[$mounted->locale(),'adviesbladen','adviesblad',$mounted->id()],
+        'example'=>DraftWriter::captureExample($mounted),'values'=>['title'=>'Camera-inspectie'],'omit_on_create'=>[]];
+    try {
+        DraftWriter::create($dir,['url'=>'http://localhost:18752/advies/'.$slug]+$delivery,$mountedPlan,$actor->id());
+        throw new LogicException('The mounted design wrote an entry outside its current route.');
+    } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'collection route')) { throw $e; } }
     $articlePlan = ['scope'=>[$article->locale(),'nieuws','nieuwsbericht',$article->id()],
         'example'=>DraftWriter::captureExample($article),'values'=>['title'=>'Gedateerd testbericht'],'omit_on_create'=>[]];
     $newsUrl = 'http://localhost:18752/nieuws/'.now()->year.'/'.$slug;
