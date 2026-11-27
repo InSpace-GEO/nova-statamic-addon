@@ -239,6 +239,7 @@ function setupRules(form) {
   const type = shell.querySelector('[data-type]');
   const purpose = form.elements.purpose;
   const termPicker = form.querySelector('[data-fixed-terms]');
+  const termHelp = form.querySelector('[data-term-help]');
   const instructions = form.elements.instructions;
   const templateInstructions = form.elements.templateInstructions;
   const required = form.querySelector('[data-require-value]');
@@ -363,6 +364,9 @@ function setupRules(form) {
     if (!saved) return value.purpose === 'unmapped';
     if (value.purpose !== saved.purpose) return false;
     if (value.purpose === 'omit') return true;
+    if (value.purpose === 'fixed_terms') {
+      return value.terms.length === saved.terms.length && value.terms.every(id=>saved.terms.includes(id));
+    }
     return (value.instructions || '') === (saved.instructions || '')
       && (model.requiredFields.includes(handle) || Boolean(value.required) === Boolean(saved.required))
       && (value.purpose !== 'custom' || value.label === saved.label);
@@ -376,6 +380,24 @@ function setupRules(form) {
     else model.changes[handle] = value;
     if (source || wasChanged !== Object.hasOwn(model.changes, handle)) renderRepairs();
     updateEditStatus();
+  }
+  function termError(handle, selected) {
+    if (!selected.length) return 'Choose at least one term.';
+    const limit = model.termLimits[handle];
+    if (limit > 0 && selected.length > limit) return 'Choose at most ' + limit + (limit === 1 ? ' term.' : ' terms.');
+    if (selected.some(id=>!Object.hasOwn(model.termOptions[handle] || {},id))) return 'Remove the unavailable terms before saving.';
+    return '';
+  }
+  function focusInvalidTerms(rules) {
+    for (const [handle,change] of Object.entries(rules)) {
+      if (change.purpose !== 'fixed_terms' || !termError(handle,change.terms || [])) continue;
+      field.value = handle;
+      field.dispatchEvent(new Event('change',{bubbles:true}));
+      status.textContent = termHelp.textContent;
+      termPicker.focus();
+      return true;
+    }
+    return false;
   }
   function renderField() {
     collectionSync.hidden = !model?.collectionPrefix;
@@ -394,6 +416,10 @@ function setupRules(form) {
       const terms = {...model.termOptions[handle]};
       for (const id of selected) if (!(id in terms)) terms[id] = 'Unavailable · ' + id;
       termPicker.replaceChildren(...Object.entries(terms).map(([id,name]) => new Option(name,id,false,selected.includes(id))));
+      const error = termError(handle,selected);
+      const limit = model.termLimits[handle];
+      termPicker.setAttribute('aria-invalid',String(Boolean(error)));
+      termHelp.textContent = [limit > 0 ? selected.length + ' of ' + limit + ' selected.' : '',error].filter(Boolean).join(' ');
     }
     const mapped = !fixed && !['unmapped','omit'].includes(current.purpose);
     required.closest('label').hidden = !mapped;
@@ -569,11 +595,8 @@ function setupRules(form) {
     data.set('operation', operation === 'reload' ? 'read' : operation);
     data.set('contentType', type.value);
     if (operation === 'saveLayout') {
+      if (focusInvalidTerms(previous.changes)) return;
       for (const change of Object.values(previous.changes)) {
-        if (change.purpose === 'fixed_terms' && !change.terms?.length) {
-          status.textContent = 'Choose at least one term for each fixed taxonomy field.';
-          return;
-        }
         if (change.purpose === 'custom' && (!change.label?.trim() || !change.instructions?.trim())) {
           status.textContent = 'Enter a name and guidance for each custom purpose.';
           return;
@@ -698,6 +721,7 @@ function setupRules(form) {
       focusRepair(missing[0]);
       return;
     }
+    if (focusInvalidTerms(model.fields)) return;
     const identity = scope();
     const data = new FormData(form);
     data.set('operation','sync');
