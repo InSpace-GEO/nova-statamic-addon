@@ -11,3 +11,7 @@ tabs:
             field: { type: textarea, display: Introductie }
           - handle: body
             field: { type: markdown, display: Artikel }
+          - handle: browser_copy
+            field: { type: text, display: SEO-titel }
+          - handle: search_snippet
+            field: { type: textarea, display: Metabeschrijving }

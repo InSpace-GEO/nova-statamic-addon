@@ -19,6 +19,21 @@ Route::get('nova', function (Request $request) {
     return view('nova::index', ['collections'=>$collections, 'sites'=>$sites, 'mappingSite'=>$site]);
 })->name('nova.index');
 
+Route::get('nova/example-preview/{id}', function (string $id) {
+    $entry = Entry::find($id);
+    $user = auth()->user();
+    abort_unless($user?->can('configure collections') && $entry && Site::authorized()->has($entry->locale())
+        && $user->can('update',$entry),403);
+    abort_unless($entry->uri(),404);
+    $url = $entry->absoluteUrl();
+    if ($entry->status() !== 'published') {
+        $entry->setSupplement('live_preview',true);
+        $token = \Facades\Statamic\CP\LivePreview::tokenize(null,$entry)->token();
+        $url .= (str_contains($url,'?') ? '&' : '?').http_build_query(['live-preview'=>1,'token'=>$token]);
+    }
+    return redirect()->away($url,302,['Cache-Control'=>'private, no-store','Referrer-Policy'=>'no-referrer']);
+})->name('nova.example-preview');
+
 Route::post('nova/examples', function (Request $request) {
     $user = auth()->user();
     abort_unless($user?->can('configure collections'),403);
@@ -40,7 +55,7 @@ Route::post('nova/examples', function (Request $request) {
     foreach ($matches->lazy(100) as $entry) {
         if (!$user->can('edit',$entry)) { continue; }
         $entries[] = ['id'=>$entry->id(),'title'=>$entry->value('title') ?: $entry->slug(),
-            'uri'=>$entry->uri(),'url'=>$entry->uri() ? $entry->absoluteUrl() : null,'site'=>$entry->locale()];
+            'uri'=>$entry->uri(),'url'=>\InSpace\NovaStatamic\ExamplePreview::url($entry),'site'=>$entry->locale()];
         if (count($entries) === 51) { break; }
     }
     return response()->json(['entries'=>array_slice($entries,0,50),'more'=>count($entries)>50]);

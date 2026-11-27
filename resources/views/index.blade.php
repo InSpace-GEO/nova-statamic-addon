@@ -71,7 +71,7 @@
       <div class="nova-controls">
         <label class="nova-example-picker">Example entry<select name="entry" required>
         @foreach ($examples->limit(100)->get()->filter(fn ($entry) => auth()->user()->can('edit',$entry)) as $entry)
-          <option value="{{ $entry->id() }}" data-url="{{ $entry->uri() ? $entry->absoluteUrl() : '' }}">{{ $entry->value('title') ?: $entry->slug() }}@if (\Statamic\Facades\Site::hasMultiple()) ({{ $entry->locale() }})@endif</option>
+          <option value="{{ $entry->id() }}" data-url="{{ \InSpace\NovaStatamic\ExamplePreview::url($entry) }}">{{ $entry->value('title') ?: $entry->slug() }}@if (\Statamic\Facades\Site::hasMultiple()) ({{ $entry->locale() }})@endif</option>
         @endforeach
         </select></label>
         <div class="nova-example-search" data-example-search data-site="{{ $mappingSite }}" data-url="{{ cp_route('nova.examples') }}" data-collection="{{ $collection->handle() }}" data-blueprint="{{ $blueprint->handle() }}">

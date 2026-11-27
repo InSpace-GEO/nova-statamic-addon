@@ -204,10 +204,14 @@ try {
         throw new LogicException('The mounted design wrote an entry outside its current route.');
     } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'collection route')) { throw $e; } }
     $articlePlan = ['scope'=>[$article->locale(),'nieuws','nieuwsbericht',$article->id()],
-        'example'=>DraftWriter::captureExample($article),'values'=>['title'=>'Gedateerd testbericht'],'omit_on_create'=>[]];
+        'example'=>DraftWriter::captureExample($article),'values'=>['title'=>'Gedateerd testbericht','browser_copy'=>'Inspectie & onderhoud','search_snippet'=>'Zo begint het onderzoek.'],'omit_on_create'=>[]];
     $newsUrl = 'http://localhost:18752/nieuws/'.now()->year.'/'.$slug;
     $newsDelivery = ['url'=>$newsUrl]+$delivery;
     $news = Entry::find(DraftWriter::create($dir,$newsDelivery,$articlePlan,$actor->id()));
+    if (\InSpace\NovaStatamic\ExamplePreview::url($news) !== cp_route('nova.example-preview',['id'=>$news->id()])
+        || \InSpace\NovaStatamic\ExamplePreview::url($article) !== $article->absoluteUrl()) {
+        throw new RuntimeException('The example picker should open drafts through the control panel and published entries on the site.');
+    }
     if ($news->status() !== 'draft' || !$news->date()->isToday() || $news->absoluteUrl() !== $newsUrl) {
         throw new RuntimeException('News draft inherited the example date or resolved to a different URL.');
     }
@@ -221,6 +225,9 @@ try {
     } finally { \Illuminate\Support\Carbon::setTestNow(); }
     $page = file_get_contents('http://127.0.0.1'.$news->uri(),false,stream_context_create(['http'=>['header'=>"Host: localhost:18752\r\n",'follow_location'=>0]]));
     if (!$page || !str_contains($page,'Gedateerd testbericht')) { throw new RuntimeException('Dated article was not visible at the delivery URL.'); }
+    if (!str_contains($page,'<title>Inspectie &amp; onderhoud</title>') || !str_contains($page,'<meta name="description" content="Zo begint het onderzoek.">')) {
+        throw new RuntimeException('Custom blueprint SEO values did not reach the published page head.');
+    }
     echo "Dated draft creation, publication in a later year and guest URL passed.\n";
     $fixedPlan = ['fixed_terms'=>['onderwerpen'=>['onderwerpen::onderhoud']]]+$plan;
     $fixedUrl = $delivery['url'].'-fixed';
