@@ -1,0 +1,8 @@
+title: Inspectieroutes
+sites: [nl, en]
+propagate: true
+route: '{parent_uri}/{slug}'
+structure:
+  root: false
+template: demo-inspectieverslag
+layout: demo-layout

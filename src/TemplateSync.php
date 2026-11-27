@@ -11,10 +11,17 @@ final class TemplateSync
         $format = $collection->route($entry->locale());
         if (!is_string($format)) { return null; }
         $tree = $collection->structure();
-        if ($tree) {
+        $branchRoute = $tree && !$collection->mount() && trim($format,'/') === '{parent_uri}/{slug}';
+        if ($branchRoute) {
+            $branch = explode('/',trim($entry->uri() ?? '','/'))[0];
+            if ($branch === '' || !preg_match('~^[A-Za-z0-9_-]+$~D',$branch)
+                || \Statamic\Facades\Entry::findByUri('/'.$branch,$entry->locale())?->collectionHandle() !== $collection->handle()) {
+                return null;
+            }
+            $format = $branch.'/{slug}';
+        } elseif ($tree) {
             // Only offer a collection-wide route when its top-level prefix is independent of entry data.
-            if (($collection->propagate() && $collection->sites()->count() > 1)
-                || !preg_match('~^/?{{\s*if\s+parent_uri\s*}}{{\s*parent_uri\s*}}{{\s*else\s*}}{{\s*mount\s*}}((?:/[A-Za-z0-9_-]+)*){{\s*/if\s*}}/{{\s*slug\s*}}$~D',$format,$parts)) {
+            if (!preg_match('~^/?{{\s*if\s+parent_uri\s*}}{{\s*parent_uri\s*}}{{\s*else\s*}}{{\s*mount\s*}}((?:/[A-Za-z0-9_-]+)*){{\s*/if\s*}}/{{\s*slug\s*}}$~D',$format,$parts)) {
                 return null;
             }
             $format = '{mount}'.$parts[1].'/{slug}';
@@ -38,7 +45,7 @@ final class TemplateSync
         $entryUrl = $entry->absoluteUrl();
         $collectionUrl = $base.'/'.$match[1];
         if (!$entryUrl || !DraftWriter::siteOwnsUrl($entry->locale(),$entryUrl)
-            || ($tree ? !str_starts_with($entryUrl,$collectionUrl) : $entryUrl !== $collectionUrl.$datePath.$entry->slug())) { return null; }
+            || ($tree ? !str_starts_with($entryUrl.'/',$collectionUrl) : $entryUrl !== $collectionUrl.$datePath.$entry->slug())) { return null; }
         $path = parse_url($base,PHP_URL_PATH) ?? '';
         if (!preg_match('~^(?:/[A-Za-z0-9_-]+)*$~D',$path)) { return null; }
         $prefix = $path.'/'.$match[1];

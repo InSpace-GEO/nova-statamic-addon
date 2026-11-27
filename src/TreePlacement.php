@@ -16,9 +16,8 @@ final class TreePlacement
         $mountEntry = $collection->mount();
         $mount = $mountEntry?->in($entry->locale());
         $mounted = $mount && str_contains($route,'mount') && str_contains($route,'parent_uri') && str_contains($route,'slug');
-        if (($mountEntry ? !$mounted : trim($route,'/') !== '{parent_uri}/{slug}')
-            || ($collection->propagate() && $collection->sites()->count() > 1)) {
-            throw new RuntimeException('This structured collection needs a different route or propagation policy.');
+        if ($mountEntry ? !$mounted : trim($route,'/') !== '{parent_uri}/{slug}') {
+            throw new RuntimeException('This structured collection needs a different route.');
         }
         $base = rtrim($entry->site()->absoluteUrl(),'/').'/';
         if (!str_starts_with($url,$base)) { throw new RuntimeException('The destination is outside the selected site.'); }

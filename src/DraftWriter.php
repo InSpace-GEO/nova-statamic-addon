@@ -8,6 +8,32 @@ use Statamic\Facades\User;
 
 final class DraftWriter
 {
+    /** Origins currently being created by this worker for one delivery locale. */
+    private static array $creatingOrigins = [];
+
+    public static function creatingLocalization(\Statamic\Events\EntryCreating $event): ?bool
+    {
+        if (self::$creatingOrigins && isset(self::$creatingOrigins[$event->entry->origin()?->id()])) {
+            return false;
+        }
+        // Statamic continues dispatching creation listeners on a null response.
+        return null;
+    }
+
+    private static function saveNewEntry($entry, bool $isolate): bool
+    {
+        if (!$isolate) {
+            return $entry->save();
+        }
+        $originId = $entry->id();
+        self::$creatingOrigins[$originId] = true;
+        try {
+            return $entry->save();
+        } finally {
+            unset(self::$creatingOrigins[$originId]);
+        }
+    }
+
     public static function captureExample(\Statamic\Contracts\Entries\Entry $entry): array
     {
         // Merge stored fields only. Computed values and collection defaults remain owned by the site.
@@ -360,11 +386,13 @@ final class DraftWriter
             }
             if (rtrim($targetUrl,'/') !== rtrim($url,'/')) { throw new RuntimeException('The destination does not match this site and collection route.'); }
             $newTarget = $record === null;
+            $isolate = !$candidate->hasOrigin() && $candidate->collection()->propagate() && $candidate->collection()->sites()->count() > 1;
             if (!$newTarget) {
                 if (isset($record['owner']) && $record['owner'] !== $owner) { throw new RuntimeException('This URL belongs to another source.'); }
             } else {
                 if (Entry::findByUri($targetUri,$locale)) { throw new DestinationOccupied('The destination URL is already in use.'); }
                 $record = ['id'=>(string)Str::uuid(),'identity'=>$identity,'owner'=>$owner,'version'=>$delivery['version_number'],'language'=>$language];
+                if ($isolate) { $record['isolated'] = true; }
                 if ($placement) { $record['placement'] = $placement; }
                 if (isset($original)) { $record['original_id'] = $original->id(); }
                 if ($dated) { $record['entry_date'] = $date; }
@@ -377,14 +405,14 @@ final class DraftWriter
                 }
             }
             if ($placement && !$existing && is_file($candidate->path())) { throw new DestinationOccupied('Another entry already uses this slug in the collection.'); }
-            if ($placement && $existing && empty($record['committed'])) {
+            if (($placement || !empty($record['isolated'])) && $existing && empty($record['committed'])) {
                 if ($record['identity'] !== $identity || $existing->slug() !== $slug || $existing->collectionHandle() !== $collection
                     || $existing->locale() !== $locale || $existing->blueprint()->handle() !== $blueprint || !$actor->can('edit',$existing)
                     || ($publish && !$actor->can('publish',$existing))) { throw new RuntimeException('The interrupted page requires review.'); }
                 foreach ($plan['values'] as $handle=>$value) {
                     if ($existing->get($handle) !== $value) { throw new RuntimeException('A mapped field changed before the page was placed.'); }
                 }
-                TreePlacement::finish($existing,$placement,$targetUrl,$publish);
+                self::finishNewEntry($existing,$placement,$targetUrl,$publish,!empty($record['isolated']));
             }
             if ($group !== null) {
                 if ((isset($record['url_group_id']) && $record['url_group_id'] !== $group) || ($record['owner'] ?? null) !== $owner
@@ -493,13 +521,32 @@ final class DraftWriter
             self::validateEntry($candidate,$slug,$publish);
             $candidate->id($record['id']);
             if (!empty($record['fixed_values'])) { self::store($path,$record); }
-            if ($placement) { $candidate->published(false); }
-            if (!$candidate->save()) { throw new RuntimeException('Statamic could not save this draft.'); }
-            if ($placement) { TreePlacement::finish($candidate,$placement,$targetUrl,$publish); }
+            if ($isolate && empty($record['isolated'])) {
+                $record['isolated'] = true;
+                self::store($path,$record);
+            }
+            if ($placement || !empty($record['isolated'])) { $candidate->published(false); }
+            if (!self::saveNewEntry($candidate,$isolate)) { throw new RuntimeException('Statamic could not save this draft.'); }
+            self::finishNewEntry($candidate,$placement,$targetUrl,$publish,!empty($record['isolated']));
             if (!empty($record['fixed_values'])) { self::verifyFixedValues(Entry::find($record['id']),$record); }
             self::store($path,$record + ['committed'=>true]);
             return $candidate->id();
         } finally { flock($lock,LOCK_UN); fclose($lock); if ($treeLock) { fclose($treeLock); } }
+    }
+
+    private static function finishNewEntry($entry,?array $placement,string $url,bool $publish,bool $isolated): void
+    {
+        if ($isolated && $entry->directDescendants()->isNotEmpty()) {
+            throw new RuntimeException('Another site localization was created during delivery. Review the unpublished entries before retrying.');
+        }
+        if ($placement) {
+            TreePlacement::finish($entry,$placement,$url,$publish);
+        } elseif ($isolated) {
+            if (rtrim($entry->absoluteUrl(),'/') !== rtrim($url,'/')) { throw new RuntimeException('The isolated entry changed URL.'); }
+            if ($publish && !$entry->published() && !$entry->published(true)->save()) {
+                throw new RuntimeException('Statamic could not publish the isolated entry.');
+            }
+        }
     }
 
     private static function verifyFixedValues($entry,array $record): void

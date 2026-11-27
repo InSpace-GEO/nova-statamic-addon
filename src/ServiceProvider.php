@@ -11,6 +11,7 @@ final class ServiceProvider extends AddonServiceProvider
 
     public function bootAddon()
     {
+        \Illuminate\Support\Facades\Event::listen(\Statamic\Events\EntryCreating::class,[DraftWriter::class,'creatingLocalization']);
         \Illuminate\Support\Facades\Route::post('nova/posting/ready', function (\Illuminate\Http\Request $request) {
             $status = Connection::acceptReady(storage_path('app/private/nova-connection'),(string)config('app.key'),
                 $request->getContent(),(string)$request->header('X-Nova-Timestamp'),(string)$request->header('X-Nova-Signature'));

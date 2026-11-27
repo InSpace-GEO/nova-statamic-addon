@@ -29,3 +29,14 @@ SITES
     chown -R application:application /preview
     mv .env.pending .env
 fi
+
+# Add the propagated tree to existing bilingual preview volumes as well.
+if [ ! -f content/collections/inspectieroutes.yaml ]; then
+    mkdir -p content/collections/inspectieroutes/nl content/collections/inspectieroutes/en resources/blueprints/collections/inspectieroutes
+    cp resources/blueprints/collections/inspectiegids/verslag.yaml resources/blueprints/collections/inspectieroutes/
+    sed 's/128173cd-78e6-4a45-bf9a-000000000011/75d4da63-3121-4d0d-a49b-8887ae1ccd12/' /extension/dev/demo/content/collections/inspectiegids/inspectieverslag.md >content/collections/inspectieroutes/nl/werkgebied.md
+    sed -e 's/128173cd-78e6-4a45-bf9a-000000000011/75d4da63-3121-4d0d-a49b-8887ae1ccd12/' -e 's/c61583b8-0d4b-490b-afed-63fecc180ae7/53100c5b-e9fb-476b-b3cf-bbe2137668e7/' /extension/dev/inspection-report.md >content/collections/inspectieroutes/en/service-area.md
+    chown -R application:application content/collections/inspectieroutes resources/blueprints/collections/inspectieroutes
+    install -o application -g application -m 644 /extension/dev/inspectieroutes.yaml content/collections/inspectieroutes.yaml
+    su -s /bin/sh application -c "cd /preview && php artisan cache:clear"
+fi
