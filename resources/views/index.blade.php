@@ -138,5 +138,5 @@
 </div>
 @endsection
 @section('scripts')
-<script defer src="{{ cp_route('nova.preview-script') }}?v=5"></script>
+<script defer src="{{ cp_route('nova.preview-script') }}?v=6"></script>
 @endsection
