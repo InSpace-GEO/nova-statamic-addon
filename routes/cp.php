@@ -3,26 +3,41 @@
 use Illuminate\Support\Facades\Route;
 use Statamic\Facades\Collection;
 use Statamic\Facades\Entry;
+use Statamic\Facades\Site;
 use Illuminate\Http\Request;
 use InSpace\NovaStatamic\NativeField;
 
-Route::get('nova', function () {
+Route::get('nova', function (Request $request) {
     abort_unless(auth()->user()?->can('configure collections'), 403);
-    return view('nova::index', ['collections' => Collection::all()]);
+    $sites = Site::authorized();
+    $requested = $request->validate(['novaSite'=>'sometimes|string','allSites'=>'sometimes|in:1']);
+    $site = $requested['novaSite'] ?? Site::selected()->handle();
+    if (isset($requested['novaSite'])) { abort_unless($sites->has($site),403); }
+    $site = isset($requested['allSites']) ? null : ($sites->get($site) ?? $sites->first())?->handle();
+    $collections = Collection::all()->filter(fn ($collection) => $site
+        ? $collection->sites()->contains($site) : $collection->sites()->intersect($sites->keys())->isNotEmpty());
+    return view('nova::index', ['collections'=>$collections, 'sites'=>$sites, 'mappingSite'=>$site]);
 })->name('nova.index');
 
 Route::post('nova/examples', function (Request $request) {
     $user = auth()->user();
     abort_unless($user?->can('configure collections'),403);
-    $input = $request->validate(['collection'=>'required|string','blueprint'=>'required|string','query'=>'required|string|max:200']);
+    $input = $request->validate(['collection'=>'required|string','blueprint'=>'required|string','query'=>'required|string|max:200','site'=>'sometimes|string']);
     $collection = Collection::findByHandle($input['collection']);
     abort_unless($collection && $collection->entryBlueprints()->contains(fn ($blueprint) => $blueprint->handle() === $input['blueprint']),404);
     $term = '%'.trim($input['query']).'%';
     $matches = $collection->queryEntries()->where('blueprint',$input['blueprint'])
         ->where(fn ($query) => $query->where('title','like',$term)->orWhere('uri','like',$term))
-        ->orderBy('id')->lazy(100);
+        ->orderBy('id');
+    $sites = Site::authorized();
+    if (isset($input['site'])) {
+        abort_unless($sites->has($input['site']),403);
+        $matches->where('site',$input['site']);
+    } else {
+        $matches->whereIn('site',$sites->keys()->all());
+    }
     $entries = [];
-    foreach ($matches as $entry) {
+    foreach ($matches->lazy(100) as $entry) {
         if (!$user->can('edit',$entry)) { continue; }
         $entries[] = ['id'=>$entry->id(),'title'=>$entry->value('title') ?: $entry->slug(),
             'uri'=>$entry->uri(),'url'=>$entry->uri() ? $entry->absoluteUrl() : null,'site'=>$entry->locale()];
@@ -56,7 +71,7 @@ Route::post('nova/rules', function (Request $request) {
     abort_unless(auth()->user()?->can('configure collections'), 403);
     $data = $request->validate(['entry' => 'required|string', 'field' => 'required|string']);
     $entry = Entry::find($data['entry']);
-    abort_unless($entry && auth()->user()->can('edit', $entry), 403);
+    abort_unless($entry && Site::authorized()->has($entry->locale()) && auth()->user()->can('edit', $entry), 403);
     $editable = $entry->blueprint()->fields()->all()->filter(fn ($f) => NativeField::layoutType($f));
     $valueTypes = $editable->mapWithKeys(fn ($f) => [$f->handle()=>NativeField::layoutType($f)])->all();
     $available = $editable

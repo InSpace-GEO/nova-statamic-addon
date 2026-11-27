@@ -2,6 +2,19 @@
 
 Open NOVA field mapping in the CMS admin to configure a layout using an existing example page.
 
+On multisite installations, step 1 opens on the selected control-panel site. Choose another Statamic site to filter collections, example entries and search results. **All editable sites** shows examples from every site you can access.
+
+### Bilingual local preview
+
+After installing the standard local demo, run these commands to start the Dutch and English preview. It uses the demo editor login and keeps its content and layouts in a separate volume.
+
+```sh
+docker compose --profile multisite run --rm --no-deps --entrypoint sh multisite /extension/dev/multisite-preview.sh
+docker compose --profile multisite up -d multisite
+```
+
+Open [NOVA in the bilingual preview](http://localhost:18754/cp/nova), choose **English**, then **Inspectiegids · Inspectieverslag**. The example opens at [Home inspection report](http://localhost:18754/en/inspectiegids/inspection-report).
+
 ## NOVA connection and delivery logs
 
 Each posting-service origin and website UUID has its own saved layouts. Switching back restores that connection’s revisions. Rotating a token keeps the same layouts. On upgrade, existing layouts belong to the currently configured connection. Layouts created before a site first connects follow that first connection.

@@ -147,7 +147,12 @@ function setupWizard(shell) {
   const choices = destination.querySelector('.nova-choices');
   choices.replaceChildren();
   let active = editors.find(editor => editor.querySelector('form'));
-  if (!active) return;
+  const site = destination.querySelector('[data-mapping-site]');
+  if (site) site.addEventListener('change', () => {
+    const url = site.value;
+    site.selectedIndex = [...site.options].findIndex(option => option.defaultSelected);
+    window.location.assign(url);
+  });
   let furthest = 1;
   function render(step) {
     shell.dataset.step = step;
@@ -692,6 +697,7 @@ function setupExampleSearch(form,entry) {
       data.set('_token',form.elements._token.value);
       data.set('collection',search.dataset.collection);
       data.set('blueprint',search.dataset.blueprint);
+      if (search.dataset.site) data.set('site',search.dataset.site);
       data.set('query',query);
       const response = await fetch(search.dataset.url,{method:'POST',body:data,headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
       if (!response.ok) throw Error('Could not search entries. Please retry.');

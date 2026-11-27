@@ -46,12 +46,20 @@
   </nav>
   <section data-destination hidden class="nova-destination">
     <h3>Destination &amp; approach</h3><p>Choose where the content belongs. A static template uses the fields of an existing page or entry.</p>
+    @if ($sites->count() > 1)
+      <label class="nova-type">Statamic site<select data-mapping-site>
+        @foreach ($sites as $site)<option value="{{ cp_route('nova.index', ['novaSite'=>$site->handle()]) }}" @selected($mappingSite === $site->handle())>{{ $site->name() }} ({{ $site->locale() }})</option>@endforeach
+        <option value="{{ cp_route('nova.index', ['allSites'=>1]) }}" @selected($mappingSite === null)>All editable sites</option>
+      </select></label>
+    @endif
     <label class="nova-type">NOVA content type<select data-type><option value="service">Service</option><option value="informative">Informative</option><option value="category">Category</option></select></label>
     <div class="nova-choices"></div>
   </section>
 @forelse ($collections->sortByDesc(fn ($collection) => $collection->revisionsEnabled()) as $collection)
 @foreach ($collection->entryBlueprints() as $blueprint)
 @php
+    $examples = $collection->queryEntries()->where('blueprint',$blueprint->handle());
+    $examples->whereIn('site',$mappingSite === null ? $sites->keys()->all() : [$mappingSite]);
     $fields = $blueprint->fields()->all();
     $editable = $fields->filter(fn ($f) => \InSpace\NovaStatamic\NativeField::layoutType($f));
 @endphp
@@ -62,12 +70,11 @@
       @csrf
       <div class="nova-controls">
         <label class="nova-example-picker">Example entry<select name="entry" required>
-        @foreach ($collection->queryEntries()->where('blueprint', $blueprint->handle())->limit(100)->get() as $entry)
-          @continue(!auth()->user()->can('edit',$entry))
+        @foreach ($examples->limit(100)->get()->filter(fn ($entry) => auth()->user()->can('edit',$entry)) as $entry)
           <option value="{{ $entry->id() }}" data-url="{{ $entry->uri() ? $entry->absoluteUrl() : '' }}">{{ $entry->value('title') ?: $entry->slug() }}@if (\Statamic\Facades\Site::hasMultiple()) ({{ $entry->locale() }})@endif</option>
         @endforeach
         </select></label>
-        <div class="nova-example-search" data-example-search data-url="{{ cp_route('nova.examples') }}" data-collection="{{ $collection->handle() }}" data-blueprint="{{ $blueprint->handle() }}">
+        <div class="nova-example-search" data-example-search data-site="{{ $mappingSite }}" data-url="{{ cp_route('nova.examples') }}" data-collection="{{ $collection->handle() }}" data-blueprint="{{ $blueprint->handle() }}">
           <label>Find an example by title or page path<input type="search" maxlength="200"></label>
           <button type="button" class="nova-button">Search entries</button>
           <select aria-label="Matching entries" hidden></select>
@@ -125,11 +132,11 @@
   </tbody></table></details>
 </section>
 @endforeach
-@empty <p>Create a collection to inspect its blueprint fields.</p>
+@empty <p>No collections are available for this site selection.</p>
 @endforelse
   </div>
 </div>
 @endsection
 @section('scripts')
-<script defer src="{{ cp_route('nova.preview-script') }}?v=4"></script>
+<script defer src="{{ cp_route('nova.preview-script') }}?v=5"></script>
 @endsection

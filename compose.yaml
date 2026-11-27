@@ -13,5 +13,23 @@ services:
     volumes:
       - site:/app
       - .:/extension:ro
+  multisite:
+    profiles: [multisite]
+    image: webdevops/php-nginx:8.3
+    ports:
+      - "127.0.0.1:18754:80"
+    environment:
+      APP_URL: http://localhost:18754
+      WEB_DOCUMENT_ROOT: /preview/public
+      CACHE_STORE: file
+      SESSION_DRIVER: file
+      SESSION_COOKIE: nova_multisite_session
+      STATAMIC_PRO_ENABLED: "true"
+    working_dir: /preview
+    volumes:
+      - site:/app:ro
+      - multisite:/preview
+      - .:/extension:ro
 volumes:
+  multisite:
   site:
