@@ -11,6 +11,18 @@ function check(bool $condition, string $message): void {
     if (!$condition) { throw new RuntimeException($message); }
 }
 try {
+    $articleTypes = ['body'=>'rich_text','body:paragraph:p:1'=>'text'];
+    $articleScope = ['nl','long-blog'];
+    $availableArticle = array_fill_keys(array_keys($articleTypes),true);
+    LayoutRules::handle($dir,$articleScope,'body',['purpose'=>'content']+$save,$availableArticle,$articleTypes);
+    $article = LayoutRules::handle($dir,$articleScope,'body',['operation'=>'project','name'=>'Blog','contentType'=>'service'],$availableArticle,$articleTypes);
+    check($article['template']['definition']['fields'][0]['value_type'] === 'rich_text', 'Complete article requires formatted content.');
+    try {
+        LayoutRules::handle($dir,$articleScope,'body:paragraph:p:1',['purpose'=>'omit','revision'=>'1']+$save,$availableArticle,$articleTypes);
+        throw new RuntimeException('Allowed a block omission inside a complete article.');
+    } catch (InvalidArgumentException $error) {
+        check(str_contains($error->getMessage(),'complete article'), 'Unexpected reason for rejecting the block omission.');
+    }
     $imageField = 'hero_image_url';
     $imageScope = ['en','image-example'];
     $imageRule = LayoutRules::handle($dir, $imageScope, $imageField, ['purpose'=>'image_url'] + $save, [$imageField=>true], [$imageField=>'url']);

@@ -307,6 +307,12 @@ final class DraftWriter
                 throw new RuntimeException('A mapped field controls native entry identity.');
             }
             $type = $field ? NativeField::valueType($field) : null;
+            if (in_array($handle,$plan['article_fields'] ?? [],true)) {
+                if (!$field || $field->type() !== 'markdown') { throw new RuntimeException('The article destination changed.'); }
+                $plan['values'][$handle] = MarkdownArticle::convert($plan['values'][$handle],$field);
+                $expectedValues[$handle] = $plan['values'][$handle];
+                continue;
+            }
             if (in_array($handle,$plan['markdown_fields'] ?? [],true)) {
                 $type = $field?->type() === 'markdown' ? 'text' : null;
             }
@@ -398,6 +404,9 @@ final class DraftWriter
                 if ($placement) { $record['placement'] = $placement; }
                 if (isset($original)) { $record['original_id'] = $original->id(); }
                 if ($dated) { $record['entry_date'] = $date; }
+                foreach ($plan['article_fields'] ?? [] as $handle) {
+                    $record['article_hashes'][$handle] = hash('sha256',json_encode($data[$handle] ?? null,JSON_THROW_ON_ERROR));
+                }
                 if (!empty($plan['bard_targets'])) { $record['bard_targets'] = $plan['bard_targets']; }
                 foreach ($plan['markdown_targets'] ?? [] as $handle=>$targets) {
                     $record['markdown'][$handle] = ['digest'=>hash('sha256',$plan['values'][$handle]),'targets'=>$targets];
@@ -451,6 +460,14 @@ final class DraftWriter
                     throw new RuntimeException('The native update target or posting permission changed.');
                 }
                 if ($dated && $publish && $existing->private()) { throw new RuntimeException('The entry date makes this publication private.'); }
+                foreach ($plan['article_fields'] ?? [] as $handle) {
+                    if (!array_key_exists($handle,$plan['values'])) { continue; }
+                    $current = $existing->get($handle);
+                    $resuming = ($record['pending'] ?? null) === $identity && $current === $plan['values'][$handle];
+                    if (!$resuming && ($record['article_hashes'][$handle] ?? null) !== hash('sha256',json_encode($current,JSON_THROW_ON_ERROR))) {
+                        throw new RuntimeException('The complete article changed since the previous delivery. Review the entry before replacing it.');
+                    }
+                }
                 $plan['values'] = MarkdownBlocks::updatedValues($plan,$existing->data()->all(),$record,$markdown);
                 $plan['values'] = BardFields::updatedValues($plan,$existing->data()->all(),$record);
                 $plan['values'] = ReplicatorFields::updatedValues($plan,$existing->data()->all(),$observed);
@@ -491,6 +508,11 @@ final class DraftWriter
                     foreach ($changes as $key=>$change) { $record['bard_targets'][$parent][$key]['hash'] = hash('sha256',$change['value']); }
                 }
                 $record['identity'] = $identity;
+                foreach ($plan['article_fields'] ?? [] as $handle) {
+                    if (array_key_exists($handle,$plan['values'])) {
+                        $record['article_hashes'][$handle] = hash('sha256',json_encode($plan['values'][$handle],JSON_THROW_ON_ERROR));
+                    }
+                }
                 $record['version'] = $delivery['version_number'];
                 $record['updated'] = true;
                 self::store($path,$record);

@@ -124,6 +124,13 @@ Route::post('nova/rules', function (Request $request) {
                 }
             }
             if ($field->type() !== 'markdown' || !is_string($source = $exampleData[$field->handle()] ?? null)) { continue; }
+            $handle = $field->handle();
+            if (!in_array($handle,['title','slug','id','blueprint','template','layout','origin','author','published','redirect','date'],true)) {
+                $available[$handle] = !$field->isRequired();
+                $valueTypes[$handle] = 'rich_text';
+                $templateLabels[$handle] = $labels[$handle] = $field->display().' · Complete article';
+                $blocks[$handle] = strip_tags((string)$field->fieldtype()->augment($source));
+            }
             foreach (\InSpace\NovaStatamic\MarkdownBlocks::discover($field->handle(),$source) as $key=>$block) {
                 $blocks[$key] = $block['text'];
                 $kind = isset($block['part']) ? ($block['part'] === 'url' ? 'Link URL' : 'Link text') : strtoupper($block['tag']);

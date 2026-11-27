@@ -27,6 +27,9 @@ final class LayoutRules
 
     private static function textPurposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
+        if ($valueType === 'rich_text') {
+            return ['unmapped'=>'Keep existing content','content'=>'Complete formatted article'];
+        }
         if ($valueType === 'assets' || str_starts_with($valueType,'asset_url:')) {
             return ['unmapped'=>'Keep example assets'] + ($optional ? ['omit'=>'Omit assets from new entries'] : [])
                 + ($valueType === 'assets' ? [] : ['image_url'=>'Image URL (existing container image)']);
@@ -70,6 +73,7 @@ final class LayoutRules
         $destinations = $hints = $targets = $omissions = $fixed = [];
         $assetContainers = [];
         $rules = $layout['fields'];
+        self::checkArticleRules($rules,$valueTypes);
         ksort($rules, SORT_STRING);
         foreach ($rules as $handle => $rule) {
             if (!array_key_exists($handle, $available)) {
@@ -109,6 +113,16 @@ final class LayoutRules
             throw new InvalidArgumentException('This layout exceeds the posting-service template size limit.');
         }
         return ['revision'=>$layout['revision'], 'template'=>$template, 'targets'=>$targets, 'omissions'=>$omissions] + ($fixed ? ['fixed_terms'=>$fixed] : []) + ($assetContainers ? ['asset_containers'=>$assetContainers] : []);
+    }
+
+    private static function checkArticleRules(array $rules,array $valueTypes): void
+    {
+        foreach (array_keys($rules) as $key) {
+            $parent = strstr($key, ':', true);
+            if ($parent !== false && ($valueTypes[$parent] ?? null) === 'rich_text' && isset($rules[$parent])) {
+                throw new InvalidArgumentException('Choose either the complete article or individual blocks for '.$parent.'.');
+            }
+        }
     }
 
     /** A scope is a native design and locale/store binding supplied by the CMS. */
@@ -226,6 +240,7 @@ final class LayoutRules
                     }
                     $next[$handle] = $rule;
                 }
+                self::checkArticleRules($next,$valueTypes);
                 $savedInstructions = $layout['templateInstructions'] ?? '';
                 $templateInstructions = $savedInstructions;
                 if ($operation === 'saveLayout' && array_key_exists('templateInstructions', $input)) {

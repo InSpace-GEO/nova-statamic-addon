@@ -7,6 +7,7 @@
     "ext-sodium": "*",
     "ext-curl": "*",
     "league/commonmark": "^2.0",
+    "league/html-to-markdown": "^5.2",
     "statamic/cms": "^6.0"
   },
   "autoload": {

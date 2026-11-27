@@ -28,7 +28,7 @@ final class DeliveryPlan
             throw new RuntimeException('Delivery contains unknown native destinations.');
         }
         $fields = array_column($template['definition']['fields'],null,'id');
-        $seen = $values = $urlFields = [];
+        $seen = $values = $urlFields = $articles = [];
         foreach ($config['fields'] as $field) {
             $id = $field['id'] ?? null;
             if (!is_string($id) || !isset($fields[$id]) || isset($seen[$id])) {
@@ -41,12 +41,13 @@ final class DeliveryPlan
                 }
             }
             $seen[$id] = true;
+            if ($field['value_type'] === 'rich_text') { $articles[] = $authority['targets'][$id]; }
             if (!array_key_exists($id,$content)) {
                 if ($field['required']) { throw new RuntimeException(sprintf('A required delivery value is missing for "%s" in template revision %d.',$target,$config['revision'])); }
                 continue;
             }
             $url = $field['value_type'] === 'url';
-            if (!is_string($content[$id]) || ($url ? !NativeField::validUrl($content[$id]) : $field['value_type'] !== 'text')) {
+            if (!is_string($content[$id]) || ($url ? !NativeField::validUrl($content[$id]) : !in_array($field['value_type'],['text','rich_text'],true))) {
                 throw new RuntimeException(sprintf('Invalid value for "%s" in template revision %d. Expected %s.',$target,$config['revision'],$fields[$id]['value_type']));
             }
             $limit = $field['constraints']['max_length'] ?? null;
@@ -61,7 +62,7 @@ final class DeliveryPlan
             throw new RuntimeException(sprintf('The delivery configuration is missing field "%s" from template revision %d.',$fields[$missing]['label'],$config['revision']));
         }
         $plan = ['scope'=>$authority['scope'],'origin'=>$origin,'values'=>$values,'omit_on_create'=>$authority['omissions']]
-            + ($urlFields ? ['url_fields'=>$urlFields] : []) + array_intersect_key($authority,['example'=>true,'fixed_terms'=>true,'asset_containers'=>true]);
+            + ($articles ? ['article_fields'=>$articles] : []) + ($urlFields ? ['url_fields'=>$urlFields] : []) + array_intersect_key($authority,['example'=>true,'fixed_terms'=>true,'asset_containers'=>true]);
         require_once __DIR__.'/MarkdownBlocks.php';
         require_once __DIR__.'/ReplicatorFields.php';
         require_once __DIR__.'/BardFields.php';
