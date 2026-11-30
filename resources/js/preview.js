@@ -476,6 +476,7 @@ function setupRules(form) {
     const allowed = model.purposes[handle];
     return handle !== 'title' && handle !== 'slug' && allowed && Object.hasOwn(allowed,'title') && Object.hasOwn(allowed,'meta_description');
   }
+  const seoProOverrides = new Map([['seo:seo_pro:title','title'],['seo:seo_pro:description','meta_description']]);
   function renderSeo(focusHandle) {
     seo.replaceChildren();
     const available = [];
@@ -483,7 +484,7 @@ function setupRules(form) {
       const handle = dest.value;
       if (!Object.hasOwn(model.purposes,handle)) continue;
       const customField = customSeoField(handle);
-      const detected = model.seoSources[handle];
+      const detected = model.seoSources[handle] || seoProOverrides.get(handle);
       const current = rule(handle).purpose;
       const source = customField && ['title','meta_description'].includes(current) ? current : detected;
       if (!source) {

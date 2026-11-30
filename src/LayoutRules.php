@@ -10,6 +10,10 @@ final class LayoutRules
     /** Supported destinations are scalar text. Legacy IDs h1, title and content retain their stored meaning. */
     private static function purposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
+        if (in_array($handle,['seo:seo_pro:title','seo:seo_pro:description'],true)) {
+            $purpose = $handle === 'seo:seo_pro:title' ? ['title'=>'SEO title'] : ['meta_description'=>'Meta description'];
+            return ['unmapped'=>'Keep example SEO setting','omit'=>'Inherit SEO settings on new entries'] + $purpose;
+        }
         $roles = self::textPurposes($handle,$type,$optional,$valueType);
         if ($valueType !== 'text') { return $roles; }
         $key = strtolower(str_replace('_','',$handle));

@@ -111,9 +111,9 @@ Route::post('nova/rules', function (Request $request) {
                     $valueTypes[$key] = isset($child['mark']) ? 'url' : 'text';
                 }
             }
-            if (in_array($field->type(),['grid','replicator','group'],true)) {
+            if (in_array($field->type(),['grid','replicator','group','seo_pro'],true)) {
                 $childData = $exampleData[$field->handle()] ?? [];
-                $children = $field->type() === 'group' ? \InSpace\NovaStatamic\GroupFields::discover($field,$childData,true)
+                $children = in_array($field->type(),['group','seo_pro'],true) ? \InSpace\NovaStatamic\GroupFields::discover($field,$childData,true)
                     : \InSpace\NovaStatamic\ReplicatorFields::discover($field,(array)$childData,true);
                 foreach ($children as $key=>$child) {
                     $blocks[$key] = $child['sample'];

@@ -211,6 +211,11 @@ final class DraftWriter
         $fields = $entry->blueprint()->fields();
         foreach ($fields->all() as $field) {
             $handle = $field->handle();
+            if ($field->type() === 'seo_pro' && class_exists(\Statamic\SeoPro\Fieldtypes\SeoProFieldtype::class) && isset($data[$handle])) {
+                // SEO Pro validates the CP source selector, but stores its scalar value in front matter.
+                $data[$handle] = $field->fieldtype()->preProcess($data[$handle]);
+                continue;
+            }
             if ($field->type() !== 'assets' || !isset($data[$handle])) { continue; }
             // Assets validators expect control-panel IDs, while entries store container-relative paths.
             $paths = (array)$data[$handle];
@@ -317,7 +322,7 @@ final class DraftWriter
                 $type = $field?->type() === 'markdown' ? 'text' : null;
             }
             $structuredType = in_array($handle,$plan['replicator_fields'] ?? [],true) ? ($plan['repeated_types'][$handle] ?? 'replicator') : null;
-            if (isset($plan['group_updates'][$handle])) { $structuredType = 'group'; }
+            if (isset($plan['group_updates'][$handle])) { $structuredType = $field?->type() === 'seo_pro' ? 'seo_pro' : 'group'; }
             if (in_array($handle,$plan['bard_fields'] ?? [],true)) { $structuredType = 'bard'; }
             if ($structuredType !== null) {
                 if ($field?->type() !== $structuredType || !is_array($plan['values'][$handle] ?? null)) { throw new RuntimeException('The structured destination field changed.'); }

@@ -9,6 +9,16 @@ final class GroupFields
 {
     public static function discover(Field $field,mixed $data,bool $preview = false,?string $prefix = null,?string $label = null): array
     {
+        if ($field->type() === 'seo_pro') {
+            if ($field->handle() !== 'seo' || !class_exists(\Statamic\SeoPro\Fieldtypes\SeoProFieldtype::class)
+                || ($data !== null && !is_array($data))) { return []; }
+            $result = [];
+            foreach (['title'=>'SEO Pro · Title override','description'=>'SEO Pro · Description override'] as $property=>$name) {
+                $result['seo:seo_pro:'.$property] = ['type'=>'text','optional'=>true,'label'=>$name,
+                    'characterLimit'=>null,'sample'=>''];
+            }
+            return $result;
+        }
         $prefix ??= $field->handle().':group';
         $label ??= $field->display();
         $result = [];
@@ -58,14 +68,17 @@ final class GroupFields
     {
         $groups = [];
         foreach ($plan['values'] + array_fill_keys($plan['omit_on_create'],null) as $key=>$value) {
-            if ((explode(':',$key,3)[1] ?? null) !== 'group') { continue; }
-            $parent = explode(':',$key,2)[0];
+            [$parent,$kind] = array_pad(explode(':',$key,3),2,null);
+            if (!in_array($kind,['group','seo_pro'],true)) { continue; }
+            if ($fields->get($parent)?->type() !== $kind) { throw new RuntimeException('The structured field type changed. Review the layout.'); }
+            if ($kind === 'seo_pro' && $value !== null && (!is_string($value) || str_contains($value,'{') || str_starts_with(trim($value),'@seo:'))) {
+                throw new RuntimeException('SEO Pro requires literal metadata text for this destination.');
+            }
             $groups[$parent][$key] = $value;
             unset($plan['values'][$key]);
         }
         foreach ($groups as $parent=>$changes) {
             $field = $fields->get($parent);
-            if ($field?->type() !== 'group') { throw new RuntimeException('The mapped Group no longer exists.'); }
             $data = $example[$parent] ?? null;
             $destinations = self::discover($field,$data);
             foreach ($changes as $key=>$value) {

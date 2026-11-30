@@ -114,8 +114,6 @@ try {
     } finally {
         if (isset($regionalDraft) && $regionalDraft->slug() === $slug && $regionalDraft->locale() === 'regional') { $regionalDraft->delete(); }
         if (isset($primaryDraft) && $primaryDraft->slug() === $slug) { $primaryDraft->delete(); }
-        if (isset($blueprint)) { $blueprint->delete(); }
-        if (isset($guides)) { $guides->delete(); }
         \Statamic\Facades\Site::setSites($sites);
         config(['statamic.system.multisite'=>$multisite]);
     }
@@ -347,6 +345,9 @@ try {
     if (isset($frozen) && $frozen && !$frozen->published() && $frozen->slug() === $slug.'-frozen') { $frozen->delete(); }
     if (isset($omitted) && $omitted && !$omitted->published() && $omitted->slug() === $slug.'-omit') { $omitted->delete(); }
     if (isset($draft) && $draft && !$draft->published() && $draft->slug() === $slug) { $draft->delete(); }
+    // Early Statamic 6 search indexes retain collection handles for the lifetime of this process.
+    if (isset($blueprint)) { $blueprint->delete(); }
+    if (isset($guides)) { $guides->delete(); }
     foreach (glob($dir.'/*') as $f) { unlink($f); }
     if (is_dir($dir)) { rmdir($dir); }
 }
