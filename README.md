@@ -1,6 +1,8 @@
 # NOVA for Statamic
 
-This add-on connects Statamic to the NOVA posting-service for automated publishing of collection entries. Deliveries create unpublished drafts by default.
+This add-on connects Statamic to the NOVA posting-service for automated publishing of collection entries.
+
+Choose an example entry from a collection and map content to its blueprint fields. Supported fields include Markdown, Bard, Grid and Replicator. Sites using SEO Pro can also map the per-entry SEO title and description. New entries arrive unpublished by default.
 
 ## Installation
 
@@ -8,11 +10,8 @@ Requires Statamic 6.x and PHP 8.3 or later within 8.x. Install with Composer thr
 
 [Installation and updates](INSTALL.md) · [GitHub releases](https://github.com/InSpace-GEO/nova-statamic-addon/releases)
 
-## Connect your site
+## Getting started
 
-1. Open **NOVA connection** in the CMS admin. Enter the posting-service URL, website UUID, access token and signing secret. Choose a posting user with access to the destination.
-2. Register the ready notification URL with the posting-service. A signed notification prompts the add-on to fetch waiting deliveries.
-3. Open **Layout setup**. Select a site, collection and blueprint. Map supported Markdown, Bard, Grid and Replicator content. If the site uses SEO Pro, you can map its per-entry title and description. Click a field in the preview or select it from the field list. Assign a purpose, keep the example content or omit an optional field on creation.
-4. Save and sync the layout. Send a draft delivery, review the result in Statamic and check the delivery log under **NOVA connection**. Enable publication when the site is ready.
+After installation, open **NOVA** in your **Statamic control panel** to connect the site to the NOVA posting-service. Choose an example, map the fields you want NOVA to fill, then save and sync the layout. Review the first delivery in Statamic before enabling automatic publication.
 
 [Field mapping and delivery reference](docs/usage.md) · [Local development site](docs/usage.md#local-development-site) · [Contributor guide](AGENTS.md)
