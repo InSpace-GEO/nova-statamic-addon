@@ -15,4 +15,4 @@ Requires Statamic 6.x and PHP 8.3 or later within 8.x. Install with Composer thr
 3. Open **Layout setup**. Select a site, collection and blueprint. Map supported Markdown, Bard, Grid and Replicator content. If the site uses SEO Pro, you can map its per-entry title and description. Click a field in the preview or select it from the field list. Assign a purpose, keep the example content or omit an optional field on creation.
 4. Save and sync the layout. Send a draft delivery, review the result in Statamic and check the delivery log under **NOVA connection**. Enable publication when the site is ready.
 
-[Field mapping and delivery reference](docs/usage.md) · [Local development site](docs/usage.md#local-development-site)
+[Field mapping and delivery reference](docs/usage.md) · [Local development site](docs/usage.md#local-development-site) · [Contributor guide](AGENTS.md)
