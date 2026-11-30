@@ -2,6 +2,8 @@
 
 Open NOVA field mapping in the CMS admin to configure a layout using an existing example page.
 
+See [installation and updates](INSTALL.md) for the stable Composer package.
+
 On multisite installations, step 1 opens on the selected control-panel site. Choose another Statamic site to filter collections, example entries and search results. **All editable sites** shows examples from every site you can access.
 
 ### Bilingual local preview
